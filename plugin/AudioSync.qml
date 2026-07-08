@@ -1,0 +1,491 @@
+import MuseScore
+import QtQuick
+import QtQuick.Controls
+
+/// 譜面と外部音源(mp3/wav 等)を同期再生するプラグイン。
+///
+/// 仕組み: 選択位置の演奏時刻を Cursor.time(true) で計算し、ヘルパーアプリ
+/// (audio-sync-helper, 127.0.0.1:9873)の音源をその位置へシークしてから
+/// cmd("play") と音源再生を同時発火する。API 契約は PLAN.md を参照。
+///
+/// 制約: MuseScore 本体のスペースキー再生は検知できないため、
+/// 同期再生は必ずこのプラグインのボタンから行うこと。
+MuseScore {
+    id: root
+    title: "Audio Sync"
+    description: "譜面と外部音源を同期再生する"
+    version: "0.2.0"
+    pluginType: "dialog"
+    width: 560
+    height: 300
+
+    // ── 定数 ──────────────────────────────────────────────────────────────
+    property string helperBase: "http://127.0.0.1:9873"
+    // ヘルパーの状態ポーリング間隔(ms)
+    property int pollIntervalMs: 500
+    // アンカーオフセットの調整範囲(±60秒)と刻み(10ms)
+    property int anchorRangeMs: 60000
+    property int anchorStepMs: 10
+
+    // ── 実行時状態 ────────────────────────────────────────────────────────
+    property bool helperConnected: false
+    property string helperState: "stopped"   // ヘルパー側: stopped | playing | paused
+    property string playState: "stopped"     // プラグイン側トランスポート状態
+    property int audioPosMs: 0
+    property int audioDurMs: 0
+    property string filePath: ""
+    property string fileName: ""
+    property string statusText: ""
+    property string currentScoreKey: ""
+    property var fileDialog: null
+    property bool helperLaunchTried: false
+
+    // ── 設定の永続化(INI。スコアごとの音源パスとアンカーを保持)──────────
+    property var _cfg: null
+
+    function _initSettings() {
+        var iniPath = Qt.resolvedUrl("audio-sync.ini").toString().replace(/^file:\/\//, "")
+        var body =
+            'fileName: "' + iniPath + '"\n' +
+            'property string scoreDataMap: "{}"\n' +   // {scoreKey: {path, anchorMs}}
+            'property real   volume: 1.0\n' +
+            'property string helperAppPath: ""\n'
+        try {
+            _cfg = Qt.createQmlObject('import QtCore\nSettings {\n' + body + '}', root, "cfg")
+        } catch (e) {
+            try {
+                _cfg = Qt.createQmlObject('import Qt.labs.settings\nSettings {\n' + body + '}', root, "cfg")
+            } catch (e2) {
+                console.log("[AudioSync] Settings 利用不可: " + e2)
+            }
+        }
+    }
+
+    function _cfgGet(key, def) {
+        if (_cfg) {
+            var v = _cfg[key]
+            if (v !== undefined && v !== null) return v
+        }
+        return def
+    }
+    function _cfgSet(key, val) {
+        if (_cfg) _cfg[key] = val
+    }
+
+    function scoreKey() {
+        if (!curScore) return ""
+        var p = curScore.path || ""
+        return p !== "" ? p : (curScore.scoreName || "")
+    }
+
+    /// このスコア用の保存データ {path, anchorMs} を返す
+    function scoreData() {
+        var key = scoreKey()
+        if (key === "") return {}
+        try {
+            return JSON.parse(_cfgGet("scoreDataMap", "{}"))[key] || {}
+        } catch (e) {
+            return {}
+        }
+    }
+
+    function saveScoreData(patch) {
+        var key = scoreKey()
+        if (key === "") return
+        var map
+        try { map = JSON.parse(_cfgGet("scoreDataMap", "{}")) } catch (e) { map = {} }
+        var data = map[key] || {}
+        for (var k in patch) data[k] = patch[k]
+        map[key] = data
+        _cfgSet("scoreDataMap", JSON.stringify(map))
+    }
+
+    /// スコア切り替え時に、そのスコアに紐づく音源とアンカーを復元する
+    function loadForScore() {
+        currentScoreKey = scoreKey()
+        var data = scoreData()
+        anchorSpin.value = data.anchorMs || 0
+        if (data.path) {
+            loadAudio(data.path)
+        } else {
+            filePath = ""
+            fileName = ""
+            statusText = "音源が未設定です"
+        }
+    }
+
+    // ── HTTP ──────────────────────────────────────────────────────────────
+    // cb(ok, json)。ok はヘルパー応答の ok フィールド(接続失敗時は false, json=null)
+    function httpGet(path, cb) {
+        var xhr = new XMLHttpRequest()
+        xhr.open("GET", helperBase + path, true)
+        xhr.timeout = 1500
+        xhr.onreadystatechange = function () {
+            if (xhr.readyState !== 4) return
+            var obj = null
+            if (xhr.status === 200) {
+                try { obj = JSON.parse(xhr.responseText) } catch (e) {}
+            }
+            if (cb) cb(obj !== null && obj.ok === true, obj)
+        }
+        xhr.send()
+    }
+
+    function applyStatus(obj) {
+        helperConnected = true
+        helperState = obj.state
+        audioPosMs = obj.positionMs
+        audioDurMs = obj.durationMs
+    }
+
+    // ── 選択位置の演奏時刻 ────────────────────────────────────────────────
+    /// 選択要素から親を辿って Segment の tick を得る(単音選択用フォールバック)
+    function elementTick(el) {
+        var e = el
+        var depth = 0
+        while (e && depth < 10) {
+            try {
+                if (e.tick !== undefined && e.tick !== null) return e.tick
+            } catch (err) {}
+            e = e.parent
+            depth++
+        }
+        return -1
+    }
+
+    /// 選択位置の演奏時刻(ms)を返す。選択がなければ -1。
+    /// リピートを含む演奏順の時刻(time(true))を使う。
+    function selectionStartMs() {
+        if (!curScore) return -1
+        try {
+            var sel = curScore.selection
+            if (sel && sel.isRange) {
+                var c = curScore.newCursor()
+                c.rewind(1)   // SELECTION_START
+                return c.time(true)
+            }
+            if (sel && sel.elements && sel.elements.length > 0) {
+                var t = elementTick(sel.elements[0])
+                if (t >= 0) {
+                    var c2 = curScore.newCursor()
+                    c2.rewindToTick(t)
+                    return c2.time(true)
+                }
+            }
+        } catch (e) {
+            console.log("[AudioSync] selectionStartMs エラー: " + e)
+        }
+        return -1
+    }
+
+    // ── トランスポート ────────────────────────────────────────────────────
+    function loadAudio(path) {
+        httpGet("/load?path=" + encodeURIComponent(path), function (ok, obj) {
+            if (ok) {
+                filePath = path
+                fileName = path.split("/").pop()
+                statusText = fileName
+                applyStatus(obj)
+                saveScoreData({ path: path })
+                httpGet("/volume?value=" + _cfgGet("volume", 1.0), null)
+            } else {
+                statusText = "ロード失敗: " + (obj && obj.error ? obj.error : "ヘルパー未接続")
+            }
+        })
+    }
+
+    /// 選択位置(なければ先頭)から譜面と音源を同期再生する
+    function transportPlay() {
+        if (playState === "paused") {
+            // 両者とも一時停止位置からの再開
+            cmd("play")
+            httpGet("/play", null)
+            playState = "playing"
+            return
+        }
+        if (filePath === "") {
+            statusText = "音源が未設定です"
+            return
+        }
+
+        var scoreMs = selectionStartMs()
+        if (scoreMs < 0) {
+            // 選択なし: 譜面を先頭に戻して 0ms から
+            cmd("rewind")
+            scoreMs = 0
+        }
+        var target = Math.round(scoreMs + anchorSpin.value)
+        if (target < 0) target = 0
+
+        httpGet("/seek?ms=" + target, function (ok, obj) {
+            if (!ok) {
+                statusText = "シーク失敗(" + target + "ms): " + (obj && obj.error ? obj.error : "ヘルパー未接続")
+                return
+            }
+            // シーク完了後、譜面と音源をできるだけ近いタイミングで発火する
+            cmd("play")
+            httpGet("/play", null)
+            playState = "playing"
+            statusText = fileName + "(" + Math.round(scoreMs) + "ms から同期再生)"
+        })
+    }
+
+    function transportPause() {
+        cmd("play")   // MuseScore 4 では play が再生⇔一時停止のトグル
+        httpGet("/pause", null)
+        playState = "paused"
+    }
+
+    function transportStop() {
+        cmd("stop")
+        httpGet("/stop", null)
+        playState = "stopped"
+    }
+
+    // ── ヘルパー起動 ──────────────────────────────────────────────────────
+    function tryLaunchHelper() {
+        var app = _cfgGet("helperAppPath", "")
+        if (app === "") {
+            statusText = "ヘルパー未起動。手動で audio-sync-helper.app を起動してください"
+            return
+        }
+        Qt.openUrlExternally("file://" + app)
+        helperLaunchTried = true
+        statusText = "ヘルパーを起動しています…"
+    }
+
+    // ── ライフサイクル ────────────────────────────────────────────────────
+    onRun: {
+        _initSettings()
+
+        try {
+            var dlg = Qt.createQmlObject(
+                'import Qt.labs.platform; FileDialog {' +
+                '  title: "同期する音源を選択";' +
+                '  nameFilters: ["Audio files (*.mp3 *.wav *.ogg *.flac *.m4a)", "All files (*)"];' +
+                '}',
+                root, "fileDialog"
+            )
+            dlg.accepted.connect(function () {
+                var path = dlg.file.toString().replace(/^file:\/\//, "")
+                loadAudio(decodeURIComponent(path))
+            })
+            fileDialog = dlg
+        } catch (e) {
+            console.log("[AudioSync] FileDialog 利用不可: " + e)
+        }
+
+        httpGet("/status", function (ok, obj) {
+            if (obj !== null) {
+                applyStatus(obj)
+                loadForScore()
+            } else {
+                tryLaunchHelper()
+            }
+        })
+    }
+
+    Component.onDestruction: {
+        // プラグインを閉じたら音源側も止める(譜面はユーザー操作に任せる)
+        httpGet("/stop", null)
+    }
+
+    onScoreStateChanged: {
+        if (scoreKey() !== currentScoreKey) {
+            transportStop()
+            loadForScore()
+        }
+    }
+
+    // ヘルパーの状態ポーリング(接続監視 + 再生位置表示)
+    Timer {
+        interval: root.pollIntervalMs
+        repeat: true
+        running: true
+        onTriggered: {
+            root.httpGet("/status", function (ok, obj) {
+                if (obj !== null) {
+                    root.applyStatus(obj)
+                    if (root.helperLaunchTried) {
+                        root.helperLaunchTried = false
+                        root.loadForScore()
+                    }
+                    // 音源が末尾まで再生し終えたらプラグイン側も停止扱いにする
+                    if (root.playState === "playing" && obj.state === "stopped") {
+                        root.playState = "stopped"
+                    }
+                } else {
+                    root.helperConnected = false
+                }
+            })
+        }
+    }
+
+    SystemPalette { id: pal; colorGroup: SystemPalette.Active }
+
+    // ── UI ────────────────────────────────────────────────────────────────
+    Rectangle {
+        anchors.fill: parent
+        color: pal.window
+
+        Column {
+            anchors { fill: parent; margins: 12 }
+            spacing: 8
+
+            // 接続状態 + 音源ファイル
+            Row {
+                width: parent.width
+                spacing: 8
+
+                Text {
+                    text: root.helperConnected ? "🟢" : "🔴"
+                    font.pixelSize: 12
+                    anchors.verticalCenter: parent.verticalCenter
+                }
+                Button {
+                    id: loadBtn
+                    text: root.fileName !== "" ? "変更…" : "音源を選択…"
+                    implicitHeight: 28
+                    enabled: root.helperConnected
+                    onClicked: if (root.fileDialog) root.fileDialog.open()
+                }
+                Button {
+                    text: "ヘルパー起動"
+                    implicitHeight: 28
+                    visible: !root.helperConnected
+                    onClicked: root.tryLaunchHelper()
+                }
+                Text {
+                    text: root.fileName !== "" ? root.fileName : "音源未設定"
+                    color: root.fileName !== "" ? pal.text : pal.mid
+                    font.pixelSize: 12
+                    elide: Text.ElideMiddle
+                    width: parent.width - 140
+                    anchors.verticalCenter: parent.verticalCenter
+                }
+            }
+
+            // トランスポート
+            Row {
+                spacing: 6
+
+                Button {
+                    text: root.playState === "playing" ? "⏸ 一時停止" : "▶ 選択位置から同期再生"
+                    implicitHeight: 32
+                    enabled: root.helperConnected && root.filePath !== ""
+                    onClicked: root.playState === "playing" ? root.transportPause() : root.transportPlay()
+                }
+                Button {
+                    text: "⏹ 停止"
+                    implicitWidth: 70
+                    implicitHeight: 32
+                    enabled: root.helperConnected
+                    onClicked: root.transportStop()
+                }
+            }
+
+            // 音源の再生位置(表示 + 停止中のみ手動シーク可)
+            Row {
+                width: parent.width
+                spacing: 6
+
+                Slider {
+                    id: posSlider
+                    from: 0
+                    to: Math.max(1, root.audioDurMs)
+                    value: posSlider.pressed ? posSlider.value : root.audioPosMs
+                    enabled: root.helperConnected && root.audioDurMs > 0 && root.playState !== "playing"
+                    width: parent.width - posLabel.width - 6
+                    implicitHeight: 22
+                    onMoved: root.httpGet("/seek?ms=" + Math.round(posSlider.value), null)
+                }
+                Text {
+                    id: posLabel
+                    text: root._fmt(root.audioPosMs) + " / " + root._fmt(root.audioDurMs)
+                    color: pal.text
+                    font.pixelSize: 11
+                    width: 84
+                    anchors.verticalCenter: parent.verticalCenter
+                }
+            }
+
+            // アンカーオフセット + 音量
+            Row {
+                spacing: 16
+
+                Row {
+                    spacing: 4
+                    Text {
+                        text: "アンカー"
+                        color: pal.text
+                        font.pixelSize: 12
+                        anchors.verticalCenter: parent.verticalCenter
+                    }
+                    SpinBox {
+                        id: anchorSpin
+                        from: -root.anchorRangeMs
+                        to: root.anchorRangeMs
+                        stepSize: root.anchorStepMs
+                        editable: true
+                        implicitWidth: 110
+                        implicitHeight: 28
+                        onValueModified: root.saveScoreData({ anchorMs: value })
+                        textFromValue: function (v) { return (v >= 0 ? "+" : "") + v }
+                        valueFromText: function (t) { return parseInt(t) || 0 }
+                    }
+                    Text {
+                        text: "ms(譜面0ms=音源の位置)"
+                        color: pal.mid
+                        font.pixelSize: 11
+                        anchors.verticalCenter: parent.verticalCenter
+                    }
+                }
+
+                Row {
+                    spacing: 4
+                    Text {
+                        text: "音量"
+                        color: pal.text
+                        font.pixelSize: 12
+                        anchors.verticalCenter: parent.verticalCenter
+                    }
+                    Slider {
+                        id: volSlider
+                        from: 0.0
+                        to: 1.0
+                        value: root._cfg ? root._cfg.volume : 1.0
+                        implicitWidth: 100
+                        implicitHeight: 28
+                        onMoved: {
+                            root._cfgSet("volume", value)
+                            root.httpGet("/volume?value=" + value, null)
+                        }
+                    }
+                }
+            }
+
+            // ステータス行
+            Text {
+                width: parent.width
+                text: root.statusText
+                color: root.helperConnected ? pal.mid : "#c07000"
+                font.pixelSize: 11
+                elide: Text.ElideRight
+            }
+
+            // 使い方メモ
+            Text {
+                width: parent.width
+                text: "※ 同期再生は必ずこのパネルの ▶ から。本体のスペースキー再生には追従できません"
+                color: pal.mid
+                font.pixelSize: 10
+                wrapMode: Text.Wrap
+            }
+        }
+    }
+
+    function _fmt(ms) {
+        var s = Math.floor(ms / 1000)
+        return Math.floor(s / 60) + ":" + ("0" + (s % 60)).slice(-2)
+    }
+}
