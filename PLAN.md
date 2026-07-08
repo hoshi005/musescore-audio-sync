@@ -96,15 +96,20 @@ musescore-audio-sync/
 
 ### Phase 0: スパイク（半日）— 前提検証
 
-MuseScore 4.7.3 実機で以下を確認する。使い捨ての検証用 .qml で行う。
+MuseScore 4.7.3 実機で検証（`spike/Phase0Spike.qml` + `spike/spike_server.py`、2026-07-08 実施）。
 
-- [ ] プラグインから `localhost` への `XMLHttpRequest` が通るか（macOS 未検証）
-- [ ] 選択位置の tick から `Cursor.time()` / `Cursor.time(true)` が正しく取れるか。未選択時の挙動
-- [ ] `cmd("play")` が「選択位置から再生」になるか、開始レイテンシの実測（複数回測ってブレ幅も見る）
-- [ ] `pluginType: "dialog"` のウィンドウ保持と `Timer` ポーリングの動作
-- [ ] 制約の確認: スペースキー・本体再生ボタンは検知できない想定の裏取り
+- [x] プラグインから `localhost` への `XMLHttpRequest` が通る → **OK**。往復 4〜6ms、連続リクエストのサーバ着弾差 1ms 以内
+- [x] 選択位置の tick から `Cursor.time()` / `Cursor.time(true)` が取れる → **OK**。tick=5760→6000ms 等、120BPM で計算値と完全一致
+  - ⚠️ **単一要素選択（音符クリック）では `rewind(SELECTION_START)` が tick=0 を返す**（範囲選択でのみ正しい tick）。単音選択は選択要素の親を辿って Segment の tick を取得し `rewindToTick()` で時刻化するフォールバックが必要（Phase 2 の実装要件）
+- [x] `cmd("play")` の呼び出しレイテンシ → **0〜2ms で即時リターン（非同期発火）**。実際の発音開始までの遅延は体感キャリブレーションで吸収する（Phase 3）
+- [x] `pluginType: "dialog"` + `Timer` ポーリング → **OK**。1秒間隔で6分以上安定動作
+- [x] スペースキー・本体再生ボタンは検知できない → **確定**（本体再生中も `onScoreStateChanged` は一切発火せず）。同期再生はプラグインのトランスポート経由のみ
 
-**完了条件**: 上記が全て確認でき、レイテンシ補正の初期値が決まる。致命的な問題があればここで方式を再検討。
+- [x] `cmd("play")` は「選択位置から再生」になる → **確認**（目視）
+- [x] 単音選択時の親辿り tick フォールバック → **機能確認**。`Note` から親を辿り tick=6720 → `rewindToTick()` で time()=7000ms（120BPM の計算値と完全一致）。`Selection.isRange` で範囲選択かどうか判定可能
+- [x] クリック音同時発火での体感ズレ → **ほぼ同時**。レイテンシ補正の初期値は 0ms とし、Phase 3 の調整 UI で微調整する
+
+**Phase 0 完了（2026-07-08）**: 全前提が成立。方式の再検討は不要。
 
 ### Phase 1: Swift ヘルパー最小版（1日）
 
