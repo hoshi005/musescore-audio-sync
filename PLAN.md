@@ -72,13 +72,13 @@ MuseScore 4 プラグイン（QML）と、音声再生を担う自作 Swift ヘ�
 | `GET /play` | — | 再生開始 |
 | `GET /pause` | — | 一時停止（トグルではない） |
 | `GET /stop` | — | 停止して先頭へ |
-| `GET /seek` | `ms` | 指定位置(ms)へシーク。停止中でも有効 |
+| `GET /seek` | `ms` | 指定位置(ms)へシーク。停止中でも有効。負値は 0 にクランプ、`durationMs` 以上は `ok: false`（プラグイン側でアンカー計算が音源末尾を超えたことを検知できるようにする） |
 | `GET /volume` | `value`（0.0–1.0） | 音量設定 |
 | `GET /rate` | `value`（0.5–2.0） | 再生レート設定（Phase 4） |
 | `GET /status` | — | JSON: `{state, positionMs, durationMs, path, volume, rate}` |
 
 - レスポンスは全エンドポイント共通で `/status` と同じ JSON を返す（プラグイン側の状態同期を単純化）
-- ポート番号・エラー形式・認証の要否は Phase 1 で確定させ、このセクションを更新する
+- **確定事項（Phase 1）**: ポートは `9873`。エラー時も HTTP 200 で `{ok: false, error: "<詳細>"}` + status フィールド一式を返す。認証なし（loopback バインドのみで担保）。`/rate` も実装済み（0.5〜2.0、`enableRate`）
 
 ### ディレクトリ構成（予定）
 
@@ -117,12 +117,16 @@ MuseScore 4.7.3 実機で検証（`spike/Phase0Spike.qml` + `spike/spike_server.
 
 ### Phase 1: Swift ヘルパー最小版（1日）
 
-- [ ] メニューバー常駐アプリの骨格（SwiftUI + MenuBarExtra）
-- [ ] `Network.framework` で 127.0.0.1 のみ listen する HTTP サーバ
-- [ ] `AVAudioPlayer` による再生。`load / play / pause / stop / seek / volume / status` を実装
-- [ ] App Sandbox 有効時は `com.apple.security.network.server` エンタイトルメントを付与
+- [x] メニューバー常駐アプリの骨格（SwiftUI + MenuBarExtra、`.window` スタイルで状態表示）
+- [x] `Network.framework` で 127.0.0.1 のみ listen する HTTP サーバ → LAN 側 IP から接続できないことを確認済み
+- [x] `AVAudioPlayer` による再生。`load / play / pause / stop / seek / volume / rate / status` を実装（rate も enableRate で先行実装）
+- [x] App Sandbox は無効にしたためエンタイトルメント不要（プロジェクト作成時に決定済み）
 
-**完了条件**: curl だけで音源のロード・再生・ms 指定シークができる。
+**完了条件クリア（2026-07-08）**: curl で全 API の動作確認済み。
+- ms 指定シークが正確（seek 15000 → positionMs 15000）、pause で位置固定、stop で先頭復帰
+- 再生終了の検出は delegate ではなく状態参照時に `isPlaying` から導出（`refreshState()`）
+- エラーは HTTP 200 + `{ok: false, error: "..."}`（QML 側の分岐を単純化するため） → API 契約に反映
+- ポートは **9873** で確定
 
 ### Phase 2: QML プラグイン最小版（1〜2日）
 
@@ -149,6 +153,7 @@ MuseScore 4.7.3 実機で検証（`spike/Phase0Spike.qml` + `spike/spike_server.
 - A-B ループ再生
 - ヘルパー側グローバルホットキーで「両方同時再生」トリガー（スペースキー問題の緩和）
 - テンポ揺れのある音源への対応（複数アンカーポイント + 区分線形マッピング）
+- HTTP API 契約の自動テスト（XCTest。バックエンド差し替え時の互換性検証用 — PR #1 レビュー指摘）
 - 配布対応: Developer ID 署名 + notarization、README 整備
 
 ---
