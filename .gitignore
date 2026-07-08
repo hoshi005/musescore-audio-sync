@@ -1,0 +1,20 @@
+# macOS
+.DS_Store
+
+# Xcode
+xcuserdata/
+DerivedData/
+*.xcscmblueprint
+*.xccheckout
+build/
+
+# Swift Package Manager
+.swiftpm/
+.build/
+
+# Python (spike)
+__pycache__/
+*.pyc
+
+# スパイク用の一時ファイル
+spike/*.ini

@@ -86,9 +86,13 @@ MuseScore 4 プラグイン（QML）と、音声再生を担う自作 Swift ヘ�
 musescore-audio-sync/
 ├── PLAN.md
 ├── README.md
-├── helper/          ← Swift ヘルパーアプリ(Xcode プロジェクト)
-└── plugin/          ← MuseScore 4 プラグイン(.qml)
+├── audio-sync-helper/   ← Swift ヘルパーアプリ（Xcode プロジェクト、Bundle ID: jp.co.shlab.audio-sync-helper）
+├── plugin/              ← MuseScore 4 プラグイン（.qml）
+└── spike/               ← Phase 0 検証用（使い捨て）
 ```
+
+ヘルパーは App Sandbox **無効**（プラグインから渡される任意パスの音声ファイルを開くため。
+Developer ID 配布に sandbox は必須ではない）、`LSUIElement = YES`（メニューバー常駐・Dock 非表示）。
 
 ---
 
