@@ -78,7 +78,7 @@ MuseScore 4 プラグイン（QML）と、音声再生を担う自作 Swift ヘ�
 | `GET /status` | — | JSON: `{state, positionMs, durationMs, path, volume, rate}` |
 
 - レスポンスは全エンドポイント共通で `/status` と同じ JSON を返す（プラグイン側の状態同期を単純化）
-- ポート番号・エラー形式・認証の要否は Phase 1 で確定させ、このセクションを更新する
+- **確定事項（Phase 1）**: ポートは `9873`。エラー時も HTTP 200 で `{ok: false, error: "<詳細>"}` + status フィールド一式を返す。認証なし（loopback バインドのみで担保）。`/rate` も実装済み（0.5〜2.0、`enableRate`）
 
 ### ディレクトリ構成（予定）
 
@@ -117,12 +117,16 @@ MuseScore 4.7.3 実機で検証（`spike/Phase0Spike.qml` + `spike/spike_server.
 
 ### Phase 1: Swift ヘルパー最小版（1日）
 
-- [ ] メニューバー常駐アプリの骨格（SwiftUI + MenuBarExtra）
-- [ ] `Network.framework` で 127.0.0.1 のみ listen する HTTP サーバ
-- [ ] `AVAudioPlayer` による再生。`load / play / pause / stop / seek / volume / status` を実装
-- [ ] App Sandbox 有効時は `com.apple.security.network.server` エンタイトルメントを付与
+- [x] メニューバー常駐アプリの骨格（SwiftUI + MenuBarExtra、`.window` スタイルで状態表示）
+- [x] `Network.framework` で 127.0.0.1 のみ listen する HTTP サーバ → LAN 側 IP から接続できないことを確認済み
+- [x] `AVAudioPlayer` による再生。`load / play / pause / stop / seek / volume / rate / status` を実装（rate も enableRate で先行実装）
+- [x] App Sandbox は無効にしたためエンタイトルメント不要（プロジェクト作成時に決定済み）
 
-**完了条件**: curl だけで音源のロード・再生・ms 指定シークができる。
+**完了条件クリア（2026-07-08）**: curl で全 API の動作確認済み。
+- ms 指定シークが正確（seek 15000 → positionMs 15000）、pause で位置固定、stop で先頭復帰
+- 再生終了の検出は delegate ではなく状態参照時に `isPlaying` から導出（`refreshState()`）
+- エラーは HTTP 200 + `{ok: false, error: "..."}`（QML 側の分岐を単純化するため） → API 契約に反映
+- ポートは **9873** で確定
 
 ### Phase 2: QML プラグイン最小版（1〜2日）
 
