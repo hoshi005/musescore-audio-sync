@@ -37,6 +37,7 @@ curl "http://127.0.0.1:9873/status"
 - macOS 版 MuseScore 4 に QtMultimedia は同梱されておらず、**プラグイン QML から音声再生は不可** → 外部ヘルパー必須
 - プラグイン API に再生中の位置取得手段はない。**本体のスペースキー・再生ボタンは検知不可**（`onScoreStateChanged` は発火しない）→ 同期再生はプラグインのトランスポート経由のみ
 - `Cursor.rewind(SELECTION_START)` は**範囲選択でのみ機能**する。単音選択（`Selection.isRange == false`）では選択要素の親を辿って Segment の tick を取得し `rewindToTick()` を使う
+- **`Score.lastSegment`（終止線）の tick へ `rewindToTick` したカーソルの `time()` は MuseScore ごとクラッシュする**（ネイティブ層の null 参照で JS の try/catch では防げない）。譜面の演奏時間が欲しいときは `Score.duration`（秒）を使う
 - ヘルパーは **App Sandbox 無効**（プラグインから渡される任意パスの音声ファイルを開くため。Developer ID 配布に sandbox は必須ではない）、`LSUIElement = YES`（Dock 非表示）
 
 ## コーディング規約
