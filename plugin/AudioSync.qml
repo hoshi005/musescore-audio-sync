@@ -199,12 +199,12 @@ MuseScore {
         })
     }
 
-    /// 譜面の終端(最後のセグメント)の演奏時刻(ms)。取得できなければ 0。
+    /// 譜面の演奏時間(ms)。取得できなければ 0。
+    /// 注意: lastSegment(終止線)へ rewindToTick したカーソルの time() は
+    /// ネイティブ層でクラッシュするため使用禁止。Score.duration(秒)を使う。
     function computeScoreEndMs() {
         try {
-            var c = curScore.newCursor()
-            c.rewindToTick(curScore.lastSegment.tick)
-            return c.time(true)
+            return (curScore.duration || 0) * 1000
         } catch (e) {
             return 0
         }
@@ -265,8 +265,9 @@ MuseScore {
         staggerTimer.stop()
         // cmd("play") はトグルのため、譜面がすでに末尾まで達している場合に送ると
         // 再生を新規開始してしまう。音源位置から譜面位置を推定して超過していれば送らない。
+        // scoreEndMs は秒精度(Score.duration 由来)のため 1 秒のマージンを取る。
         var estScoreMs = audioPosMs - syncAnchorMs
-        if (scoreEndMs <= 0 || estScoreMs <= scoreEndMs) {
+        if (scoreEndMs <= 0 || estScoreMs <= scoreEndMs + 1000) {
             cmd("play")
         }
         httpGet("/pause", null)
