@@ -1,0 +1,164 @@
+# PLAN.md — MuseScore Audio Sync
+
+MuseScore 4 の譜面再生と、外部音源ファイル（mp3 / wav 等）をタイミング同期させて一緒に再生するためのツール。
+MuseScore 4 プラグイン（QML）と、音声再生を担う自作 Swift ヘルパーアプリ（macOS 常駐）の2コンポーネント構成。
+
+- **フォルダ名**: `musescore-audio-sync`（正式なアプリ名は後で命名。Drumio / Komio / Multivio 方式）
+- **開発環境**: macOS / MuseScore Studio 4.7.3 で検証
+- **想定音源**: テンポが一定で楽譜のテンポ記号と一致しているもの（DAW 打ち込み・クリック録音等）
+
+---
+
+## 背景・調査結果（2026-07-08 時点）
+
+### なぜ自作するか
+
+既存プラグイン（Audio Companion / VLC Sync）は VLC を外部バックエンドとして HTTP で操る方式だが、使い勝手に難がある。ソースを読んで確認した実態:
+
+- 同期の実装は「`cmd("play")` と音源再生を同時に叩き、固定オフセット(ms)でずらすだけ」。**途中の小節から再生すると同期しない**
+- VLC の HTTP API はシークが**秒単位**で、ms 精度の調整ができない
+- VLC のインストールとサーバプロセスの起動管理が必要
+
+### 技術的な前提（検証済みの事実）
+
+1. **QML の `MediaPlayer` は使えない**
+   macOS 版 MuseScore 4.7.3 のバンドル（`PlugIns/quick`・`Frameworks`）に QtMultimedia が含まれていないことを確認済み。プラグイン内から音声は再生できず、外部プロセスが必須。
+2. **再生中の位置をリアルタイム取得する API はない**
+   プラグイン API に再生カーソル位置の通知・取得手段がない。再生中のドリフト補正は不可能（テンポ一定前提なら実害なし）。
+3. **開始位置の演奏時刻は正確に計算できる**
+   `Cursor.time(includeRepeats)` が「そのティックの演奏時刻(ms)」をテンポマップから返す（`utick2utime` ベース、`includeRepeats` は 4.6+）。
+   → **選択した小節から再生しても音源側を正確にシークできる**。これが既存プラグインとの最大の差別化点。
+4. **プラグインから localhost への `XMLHttpRequest` は可能**
+   Audio Companion が同方式で動作している（Linux で実績。macOS では Phase 0 で確認）。
+
+### 参考リソース
+
+- Audio Companion（VLC 方式の先行実装）: https://github.com/Xeena2812/musescore-audio-companion
+- MuseScore Plugin API v1 ソース: https://github.com/musescore/MuseScore/tree/master/src/engraving/api/v1
+- Plugin API ドキュメント: https://musescore.github.io/MuseScore_PluginAPI_Docs/plugins/html/
+
+---
+
+## アーキテクチャ
+
+```
+┌─────────────────────────┐          ┌──────────────────────────┐
+│ MuseScore 4.7           │   HTTP   │ Swift ヘルパー(常駐)      │
+│ ┌─────────────────────┐ │ localhost│  AVFoundation            │
+│ │ QML プラグイン       │─┼─────────▶│  ・load / play / pause   │
+│ │ ・トランスポートUI   │ │          │  ・seek(ms) / rate / vol │
+│ │ ・Cursor.time() で   │ │          │  ・status (currentTime)  │
+│ │   開始時刻を計算     │ │          └──────────────────────────┘
+│ │ ・cmd("play") 発火   │ │
+│ └─────────────────────┘ │
+└─────────────────────────┘
+```
+
+### 同期の設計
+
+- 楽譜上の任意の位置の演奏時刻は `Cursor.time()` で取得
+- 音源側は「楽譜の 0ms 地点 = 音源の何ms」という**アンカーオフセット1個**を譜面ごとに永続化
+- 再生時: `選択位置の time + アンカー + レイテンシ補正` へヘルパーをシーク → `cmd("play")` とヘルパー再生を同時発火
+- レイテンシ補正: `cmd("play")` の起動遅延を吸収する調整値（±ms、Phase 0 で実測して初期値を決める）
+
+### HTTP API 契約（バックエンド差し替え可能にするため先に固定）
+
+ヘルパーは `127.0.0.1:<port>` のみ listen。プラグイン側はこの契約だけに依存し、
+将来 Windows/Linux 対応が必要になったら同じ API を話す別実装（Flutter / Rust 等）に差し替える。
+
+| エンドポイント | パラメータ | 動作 |
+|---|---|---|
+| `GET /load` | `path`（絶対パス） | 音源ファイルを読み込む |
+| `GET /play` | — | 再生開始 |
+| `GET /pause` | — | 一時停止（トグルではない） |
+| `GET /stop` | — | 停止して先頭へ |
+| `GET /seek` | `ms` | 指定位置(ms)へシーク。停止中でも有効 |
+| `GET /volume` | `value`（0.0–1.0） | 音量設定 |
+| `GET /rate` | `value`（0.5–2.0） | 再生レート設定（Phase 4） |
+| `GET /status` | — | JSON: `{state, positionMs, durationMs, path, volume, rate}` |
+
+- レスポンスは全エンドポイント共通で `/status` と同じ JSON を返す（プラグイン側の状態同期を単純化）
+- ポート番号・エラー形式・認証の要否は Phase 1 で確定させ、このセクションを更新する
+
+### ディレクトリ構成（予定）
+
+```
+musescore-audio-sync/
+├── PLAN.md
+├── README.md
+├── helper/          ← Swift ヘルパーアプリ(Xcode プロジェクト)
+└── plugin/          ← MuseScore 4 プラグイン(.qml)
+```
+
+---
+
+## フェーズ計画
+
+### Phase 0: スパイク（半日）— 前提検証
+
+MuseScore 4.7.3 実機で以下を確認する。使い捨ての検証用 .qml で行う。
+
+- [ ] プラグインから `localhost` への `XMLHttpRequest` が通るか（macOS 未検証）
+- [ ] 選択位置の tick から `Cursor.time()` / `Cursor.time(true)` が正しく取れるか。未選択時の挙動
+- [ ] `cmd("play")` が「選択位置から再生」になるか、開始レイテンシの実測（複数回測ってブレ幅も見る）
+- [ ] `pluginType: "dialog"` のウィンドウ保持と `Timer` ポーリングの動作
+- [ ] 制約の確認: スペースキー・本体再生ボタンは検知できない想定の裏取り
+
+**完了条件**: 上記が全て確認でき、レイテンシ補正の初期値が決まる。致命的な問題があればここで方式を再検討。
+
+### Phase 1: Swift ヘルパー最小版（1日）
+
+- [ ] メニューバー常駐アプリの骨格（SwiftUI + MenuBarExtra）
+- [ ] `Network.framework` で 127.0.0.1 のみ listen する HTTP サーバ
+- [ ] `AVAudioPlayer` による再生。`load / play / pause / stop / seek / volume / status` を実装
+- [ ] App Sandbox 有効時は `com.apple.security.network.server` エンタイトルメントを付与
+
+**完了条件**: curl だけで音源のロード・再生・ms 指定シークができる。
+
+### Phase 2: QML プラグイン最小版（1〜2日）
+
+- [ ] ファイル選択（`Qt.labs.platform` FileDialog）と譜面ごとの音源パス永続化（INI 方式、Audio Companion を参考）
+- [ ] トランスポート UI（再生/一時停止/停止/シークバー）
+- [ ] **選択位置からの同期再生**: `Cursor.time()` → ヘルパーへシーク → 同時発火
+- [ ] ヘルパー未起動時の自動起動（または明確なガイダンス表示）
+
+**完了条件**: 譜面の任意の小節を選択して再生すると、音源がその位置から同期して鳴る。
+
+### Phase 3: 調整機能（使いながら育てる）
+
+- [ ] アンカーオフセットの調整 UI（±10ms 単位の nudge、再生中に効く）と譜面ごとの永続化
+- [ ] レイテンシ補正値の設定 UI と永続化
+- [ ] 音源音量の調整（MuseScore 側とのバランス取り）
+- [ ] 実際の練習で使い、不満が出た順に改善
+
+**完了条件**: 日常の練習で常用できる。
+
+### Phase 4: 任意の拡張（必要になったら）
+
+- 練習用の再生レート変更（`AVAudioEngine` + `AVAudioUnitTimePitch` でピッチ保持）
+  ※ 楽譜側のテンポをプラグインから変更する手段の調査が必要
+- A-B ループ再生
+- ヘルパー側グローバルホットキーで「両方同時再生」トリガー（スペースキー問題の緩和）
+- テンポ揺れのある音源への対応（複数アンカーポイント + 区分線形マッピング）
+- 配布対応: Developer ID 署名 + notarization、README 整備
+
+---
+
+## 既知のリスク・制約
+
+| リスク | 影響 | 対策 |
+|---|---|---|
+| 本体のスペースキー再生と併用すると同期しない | プラグイン経由でしか同期再生できない | 運用でカバー。Phase 4 のグローバルホットキーで緩和 |
+| `cmd("play")` の開始レイテンシが毎回ブレる | 補正精度に上限が出る | Phase 0 で実測し、許容できなければ発火順序の工夫を検討 |
+| MuseScore のマイナーアップデートでプラグイン API が変わる | プラグインが動かなくなる | API v1 は安定路線だが、動作確認バージョンを README に明記 |
+| Swift 製ヘルパーは macOS 専用 | Windows/Linux ユーザーに配布できない | HTTP API 契約を固定してあるので、必要になったら別実装に差し替え |
+
+---
+
+## 決定事項ログ
+
+| 日付 | 決定 | 理由 |
+|---|---|---|
+| 2026-07-08 | 音声バックエンドは自作 Swift ヘルパー（AVFoundation） | ms 精度のシーク・拡張の自由度。VLC は秒単位シークで不十分。Tactus の AVAudioEngine 知見が活きる |
+| 2026-07-08 | テンポ一定・楽譜一致の音源を前提とする | 単一アンカーオフセットで同期が成立し、設計が最もシンプル。テンポ揺れ対応は Phase 4 の拡張として余地を残す |
+| 2026-07-08 | プラグイン⇔ヘルパー間の HTTP API 契約を先に固定 | バックエンドを将来差し替え可能にし、クロスプラットフォーム化の選択肢を残す |
