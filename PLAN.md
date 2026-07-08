@@ -72,7 +72,7 @@ MuseScore 4 プラグイン（QML）と、音声再生を担う自作 Swift ヘ�
 | `GET /play` | — | 再生開始 |
 | `GET /pause` | — | 一時停止（トグルではない） |
 | `GET /stop` | — | 停止して先頭へ |
-| `GET /seek` | `ms` | 指定位置(ms)へシーク。停止中でも有効 |
+| `GET /seek` | `ms` | 指定位置(ms)へシーク。停止中でも有効。負値は 0 にクランプ、`durationMs` 以上は `ok: false`（プラグイン側でアンカー計算が音源末尾を超えたことを検知できるようにする） |
 | `GET /volume` | `value`（0.0–1.0） | 音量設定 |
 | `GET /rate` | `value`（0.5–2.0） | 再生レート設定（Phase 4） |
 | `GET /status` | — | JSON: `{state, positionMs, durationMs, path, volume, rate}` |
@@ -153,6 +153,7 @@ MuseScore 4.7.3 実機で検証（`spike/Phase0Spike.qml` + `spike/spike_server.
 - A-B ループ再生
 - ヘルパー側グローバルホットキーで「両方同時再生」トリガー（スペースキー問題の緩和）
 - テンポ揺れのある音源への対応（複数アンカーポイント + 区分線形マッピング）
+- HTTP API 契約の自動テスト（XCTest。バックエンド差し替え時の互換性検証用 — PR #1 レビュー指摘）
 - 配布対応: Developer ID 署名 + notarization、README 整備
 
 ---

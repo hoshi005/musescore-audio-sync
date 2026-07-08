@@ -1,27 +1,33 @@
 import Foundation
 import Network
+import Observation
 
 /// 127.0.0.1 のみで待ち受ける極小 HTTP サーバ。
 ///
 /// MuseScore プラグイン(QML の XMLHttpRequest)からの GET リクエストを受け、
 /// `AudioController` を操作する。API 契約は PLAN.md「HTTP API 契約」を参照。
 /// 全エンドポイントが `/status` と同形の JSON を返す(エラー時は `ok: false` + `error`)。
+@Observable
 final class HelperHTTPServer {
 
     /// 待ち受けポート
     static let port: UInt16 = 9873
 
-    private let audio: AudioController
-    private var listener: NWListener?
+    @ObservationIgnored private let audio: AudioController
+    @ObservationIgnored private var listener: NWListener?
 
     /// リッスン開始に成功しているか(メニューバー表示用)
     private(set) var isRunning = false
+
+    /// 起動失敗・待機失敗の理由(ポート衝突の切り分け用。正常時は nil)
+    private(set) var lastError: String?
 
     init(audio: AudioController) {
         self.audio = audio
     }
 
-    /// リッスンを開始する。ポートが塞がっている場合は `isRunning` が false のままになる。
+    /// リッスンを開始する。ポートが塞がっている場合は `isRunning` が false になり
+    /// `lastError` に理由が残る。
     func start() {
         let parameters = NWParameters.tcp
         parameters.allowLocalEndpointReuse = true
@@ -33,7 +39,16 @@ final class HelperHTTPServer {
         do {
             let listener = try NWListener(using: parameters)
             listener.stateUpdateHandler = { [weak self] state in
-                self?.isRunning = (state == .ready)
+                switch state {
+                case .ready:
+                    self?.isRunning = true
+                    self?.lastError = nil
+                case .failed(let error), .waiting(let error):
+                    self?.isRunning = false
+                    self?.lastError = error.localizedDescription
+                default:
+                    self?.isRunning = false
+                }
             }
             listener.newConnectionHandler = { [weak self] connection in
                 self?.handle(connection)
@@ -42,6 +57,7 @@ final class HelperHTTPServer {
             self.listener = listener
         } catch {
             isRunning = false
+            lastError = error.localizedDescription
         }
     }
 

@@ -88,10 +88,15 @@ final class AudioController {
     }
 
     /// 指定位置(ms)へシークする。停止中・一時停止中でも有効。
+    /// 負値は 0 にクランプし、音源の長さ以上はエラーを返す
+    /// (「play したのに即 stopped」という紛らわしい状態を作らないため)。
     func seek(toMs ms: Int) throws {
         guard let player else { throw HelperError.notLoaded }
-        let clamped = min(max(0.0, Double(ms) / 1000.0), player.duration)
-        player.currentTime = clamped
+        let seconds = Double(ms) / 1000.0
+        guard seconds < player.duration else {
+            throw HelperError.badRequest("seek position \(ms)ms exceeds duration \(durationMs)ms")
+        }
+        player.currentTime = max(0.0, seconds)
     }
 
     /// 音量を設定する(0.0〜1.0 にクランプ)。
@@ -115,6 +120,7 @@ final class AudioController {
     }
 
     /// `/status` レスポンス用の辞書を生成する。
+    /// volume / rate は Double の精度ノイズ(0.29999… 等)を避けるため小数3桁に丸める。
     func statusDictionary() -> [String: Any] {
         [
             "ok": true,
@@ -122,8 +128,8 @@ final class AudioController {
             "positionMs": positionMs,
             "durationMs": durationMs,
             "path": filePath,
-            "volume": volume,
-            "rate": rate,
+            "volume": (volume * 1000).rounded() / 1000,
+            "rate": (rate * 1000).rounded() / 1000,
         ]
     }
 }

@@ -17,10 +17,17 @@ struct MenuBarView: View {
                 .font(.headline)
 
             Label(
-                server.isRunning ? "127.0.0.1:\(String(HelperHTTPServer.port)) で待機中" : "サーバ起動失敗(ポート使用中?)",
+                server.isRunning ? "127.0.0.1:\(String(HelperHTTPServer.port)) で待機中" : "サーバ起動失敗",
                 systemImage: server.isRunning ? "checkmark.circle.fill" : "exclamationmark.triangle.fill"
             )
             .foregroundStyle(server.isRunning ? .green : .red)
+
+            if !server.isRunning, let lastError = server.lastError {
+                Text(lastError)
+                    .font(.caption2)
+                    .foregroundStyle(.red)
+                    .lineLimit(2)
+            }
 
             Divider()
 
