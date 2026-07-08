@@ -74,7 +74,7 @@ MuseScore 4 プラグイン（QML）と、音声再生を担う自作 Swift ヘ�
 | `GET /stop` | — | 停止して先頭へ |
 | `GET /seek` | `ms` | 指定位置(ms)へシーク。停止中でも有効。負値は 0 にクランプ、`durationMs` 以上は `ok: false`（プラグイン側でアンカー計算が音源末尾を超えたことを検知できるようにする） |
 | `GET /volume` | `value`（0.0–1.0） | 音量設定 |
-| `GET /rate` | `value`（0.5–2.0） | 再生レート設定（Phase 4） |
+| `GET /rate` | `value`（0.5–2.0） | 再生レート設定（Phase 1 で実装済み。プラグイン側 UI は Phase 4） |
 | `GET /status` | — | JSON: `{state, positionMs, durationMs, path, volume, rate}` |
 
 - レスポンスは全エンドポイント共通で `/status` と同じ JSON を返す（プラグイン側の状態同期を単純化）
@@ -140,6 +140,8 @@ MuseScore 4.7.3 実機で検証（`spike/Phase0Spike.qml` + `spike/spike_server.
 **既知の制限（Phase 3 以降で扱う）**:
 - スコア切り替えの検知は `onScoreStateChanged` が実際には発火しないため機能しない。別のスコアで使うときはプラグインを開き直す運用
 - アンカー調整 UI は先行実装済み（±60秒、10ms 刻み）。レイテンシ補正との分離や再生中の nudge は Phase 3
+- **譜面と音源の長さが違うケース**: 譜面側の再生終了はプラグインから検知できないため、譜面だけ先に終わっても `playState` は "playing" のまま。⏸ が `cmd("play")` トグルで譜面を再始動してしまう事故は「音源位置 − アンカーが譜面終端（`lastSegment` の time）を超えていたら譜面へ送らない」推定ガードで緩和済み。正確な状態分離は Phase 3 で検討
+- 負のアンカー（音源が譜面より後から始まる）は stagger（譜面先行発火 + Timer で音源を遅延発火）で対応済み。stagger 中の一時停止→再開は端ケースとして未対応
 
 ### Phase 3: 調整機能（使いながら育てる）
 

@@ -39,6 +39,11 @@ MuseScore {
     property string currentScoreKey: ""
     property var fileDialog: null
     property bool helperLaunchTried: false
+    // 同期再生開始時に記録する譜面の終端時刻とアンカー(譜面終了の推定に使う)
+    property int scoreEndMs: 0
+    property int syncAnchorMs: 0
+    // ヘルパー未接続時のステータス文字色
+    property string warnColor: "#c07000"
 
     // ── 設定の永続化(INI。スコアごとの音源パスとアンカーを保持)──────────
     property var _cfg: null
@@ -194,7 +199,20 @@ MuseScore {
         })
     }
 
-    /// 選択位置(なければ先頭)から譜面と音源を同期再生する
+    /// 譜面の終端(最後のセグメント)の演奏時刻(ms)。取得できなければ 0。
+    function computeScoreEndMs() {
+        try {
+            var c = curScore.newCursor()
+            c.rewindToTick(curScore.lastSegment.tick)
+            return c.time(true)
+        } catch (e) {
+            return 0
+        }
+    }
+
+    /// 選択位置(なければ先頭)から譜面と音源を同期再生する。
+    /// アンカーが負で音源側の開始位置が 0 より手前になる場合は、
+    /// 音源の発火を |target| ms 遅らせて譜面を先行させる(stagger)。
     function transportPlay() {
         if (playState === "paused") {
             // 両者とも一時停止位置からの再開
@@ -214,8 +232,15 @@ MuseScore {
             cmd("rewind")
             scoreMs = 0
         }
+        scoreEndMs = computeScoreEndMs()
+        syncAnchorMs = anchorSpin.value
+
         var target = Math.round(scoreMs + anchorSpin.value)
-        if (target < 0) target = 0
+        var staggerMs = 0
+        if (target < 0) {
+            staggerMs = -target
+            target = 0
+        }
 
         httpGet("/seek?ms=" + target, function (ok, obj) {
             if (!ok) {
@@ -224,19 +249,32 @@ MuseScore {
             }
             // シーク完了後、譜面と音源をできるだけ近いタイミングで発火する
             cmd("play")
-            httpGet("/play", null)
+            if (staggerMs > 0) {
+                staggerTimer.interval = staggerMs
+                staggerTimer.restart()
+                statusText = fileName + "(譜面先行 " + staggerMs + "ms で同期再生)"
+            } else {
+                httpGet("/play", null)
+                statusText = fileName + "(" + Math.round(scoreMs) + "ms から同期再生)"
+            }
             playState = "playing"
-            statusText = fileName + "(" + Math.round(scoreMs) + "ms から同期再生)"
         })
     }
 
     function transportPause() {
-        cmd("play")   // MuseScore 4 では play が再生⇔一時停止のトグル
+        staggerTimer.stop()
+        // cmd("play") はトグルのため、譜面がすでに末尾まで達している場合に送ると
+        // 再生を新規開始してしまう。音源位置から譜面位置を推定して超過していれば送らない。
+        var estScoreMs = audioPosMs - syncAnchorMs
+        if (scoreEndMs <= 0 || estScoreMs <= scoreEndMs) {
+            cmd("play")
+        }
         httpGet("/pause", null)
         playState = "paused"
     }
 
     function transportStop() {
+        staggerTimer.stop()
         cmd("stop")
         httpGet("/stop", null)
         playState = "stopped"
@@ -290,11 +328,21 @@ MuseScore {
         httpGet("/stop", null)
     }
 
+    // 注意: Phase 0 の検証では MuseScore 4.7.3 でこのハンドラは一切発火しなかった
+    // (スコア切り替え検知は実質機能しない。既知の制限として PLAN.md に記載)。
+    // 将来のバージョンで発火するようになった場合に備えて残している。
     onScoreStateChanged: {
         if (scoreKey() !== currentScoreKey) {
             transportStop()
             loadForScore()
         }
+    }
+
+    // 負アンカー時の音源発火遅延(譜面先行 stagger)用タイマー
+    Timer {
+        id: staggerTimer
+        repeat: false
+        onTriggered: root.httpGet("/play", null)
     }
 
     // ヘルパーの状態ポーリング(接続監視 + 再生位置表示)
@@ -468,7 +516,7 @@ MuseScore {
             Text {
                 width: parent.width
                 text: root.statusText
-                color: root.helperConnected ? pal.mid : "#c07000"
+                color: root.helperConnected ? pal.mid : root.warnColor
                 font.pixelSize: 11
                 elide: Text.ElideRight
             }
