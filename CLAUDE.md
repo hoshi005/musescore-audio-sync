@@ -3,17 +3,27 @@
 MuseScore 4 の譜面再生と外部音源ファイル（mp3/wav 等）をタイミング同期させて一緒に再生するツール。
 正式なアプリ名は未定。進行中の計画・フェーズ・決定事項ログは `PLAN.md` を参照。
 
+**実装状況**: Phase 0（スパイク）〜 Phase 2（同期再生）完了・マージ済み（PR #1 = ヘルパー、PR #2 = プラグイン）。
+Phase 3 は実使用のフィードバック駆動で進める。
+
 ## 構成
 
 | パス | 内容 |
 |-----|------|
 | `audio-sync-helper/` | Swift ヘルパーアプリ（SwiftUI、メニューバー常駐、Bundle ID: `jp.co.shlab.audio-sync-helper`） |
-| `plugin/` | MuseScore 4 プラグイン（QML。Phase 2 で作成予定） |
-| `spike/` | Phase 0 検証用の使い捨てコード（検証プラグイン + テストサーバ） |
+| `plugin/AudioSync.qml` | MuseScore 4 プラグイン本体 |
+| `spike/` | Phase 0 検証用の使い捨てコード（検証プラグイン + テストサーバ。ポート 9873 をヘルパーと共有しているので同時起動しない） |
 
-- ヘルパーが `127.0.0.1:9873` で HTTP を listen し、AVFoundation で音源を再生する
+- ヘルパーが `127.0.0.1:9873` で HTTP を listen し、AVFoundation（`AVAudioPlayer`）で音源を再生する
 - プラグインは `XMLHttpRequest` でヘルパーを制御する。API 契約（`load / play / pause / stop / seek / volume / rate / status`）は PLAN.md の「HTTP API 契約」節が正
-- 同期方式: プラグインが `Cursor.time()` で選択位置の演奏時刻(ms)を計算 → ヘルパーをシーク → `cmd("play")` と同時発火
+
+### 同期の仕組み（プラグイン側の要点）
+
+- `Cursor.time(true)` で選択位置の演奏時刻(ms)を計算 → ヘルパーを「演奏時刻 + アンカー」へシーク → `cmd("play")` と `/play` を同時発火
+- 選択の3系統: 範囲選択は `rewind(SELECTION_START)`、単音選択は親辿り + `rewindToTick()`、選択なしは `cmd("rewind")` で先頭から
+- **アンカーオフセット**: 「譜面の 0ms = 音源の何ms」を譜面ごとに INI へ永続化（音源パスも同様）
+- **stagger**: アンカーが負で音源開始位置が 0 より手前になる場合、譜面を先行発火し Timer で音源を遅延発火
+- **pause ガード**: `cmd("play")` はトグルのため、譜面終了後の ⏸ で譜面が再始動しないよう「音源位置 − アンカー > `Score.duration`×1000 + 1秒」なら譜面へ送らない
 
 ## ビルド・動作確認
 
@@ -26,10 +36,13 @@ xcodebuild -project audio-sync-helper.xcodeproj -scheme audio-sync-helper -confi
 curl "http://127.0.0.1:9873/status"
 ```
 
-## MuseScore プラグイン開発の運用知識（Phase 0 で確認済み）
+## MuseScore プラグイン開発の運用知識（Phase 0〜2 で確認済み）
 
 - プラグインの置き場所は `~/Documents/MuseScore4/Plugins/`（symlink 可）。有効化は MuseScore の [ホーム] → [プラグイン]
+- **この環境では `plugin/AudioSync.qml` が symlink でインストール済み**。リポジトリ側を編集すればそのまま反映される
 - **QML を編集したら MuseScore の再起動が必要**（プラグインがキャッシュされるため）
+- プラグインの設定は `~/Documents/MuseScore4/Plugins/audio-sync.ini`（譜面ごとの音源パス・アンカー、音量、`helperAppPath`）
+- **同期精度の検証は「譜面自身を MP3 書き出しした音源」で行う**のが確実（テンポ完全一致なので、ズレるとフランジャー的に聞こえて一発で分かる）
 - 検証環境: MuseScore Studio 4.7.3 / macOS
 
 ## 技術的制約（設計の前提。詳細と経緯は PLAN.md）
