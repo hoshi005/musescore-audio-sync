@@ -33,7 +33,11 @@ final class HelperHTTPServer {
     /// 待ち受けポート
     static let port: UInt16 = 9873
 
-    /// プラグインが全リクエストに付与する識別ヘッダ(小文字で比較する)
+    /// プラグインが全リクエストに付与する識別ヘッダ(小文字で比較する)。
+    ///
+    /// **値は検証しない(存在のみを見る)**。防御力は「クロスオリジンではカスタムヘッダを
+    /// 付けられない」ことに由来し、値の秘匿性には由来しないため、値を突き合わせても
+    /// 強度は上がらない。別実装でも同じく存在のみをチェックすればよい。
     static let clientHeaderName = "x-audiosync-client"
 
     /// 受け入れる `Host` ヘッダ
@@ -45,6 +49,11 @@ final class HelperHTTPServer {
 
     /// リクエストヘッダの最大バイト数(これを超えたら切断する)
     private static let maxHeaderBytes = 65536
+
+    /// 接続を強制的に閉じるまでの秒数。
+    /// ヘッダを送りきらない接続(ポートスキャナ等)で受信ループが残り続けるのを防ぐ。
+    /// 正常なリクエストは ms オーダーで応答して閉じるため、この期限には掛からない。
+    private static let connectionTimeout: TimeInterval = 5
 
     @ObservationIgnored private let audio: AudioController
     @ObservationIgnored private var listener: NWListener?
@@ -106,6 +115,10 @@ final class HelperHTTPServer {
             return
         }
         connection.start(queue: .main)
+        // 応答後は send 完了時に cancel 済みのため、この cancel は no-op になる
+        DispatchQueue.main.asyncAfter(deadline: .now() + Self.connectionTimeout) {
+            connection.cancel()
+        }
         receiveRequest(connection, buffer: Data())
     }
 
@@ -138,7 +151,7 @@ final class HelperHTTPServer {
 
     private func respond(_ connection: NWConnection, requestData: Data) {
         let request = Self.parseRequest(requestData)
-        let (status, body) = result(for: request)
+        let (status, body) = process(request)
         let json = (try? JSONSerialization.data(withJSONObject: body)) ?? Data("{\"ok\":false}".utf8)
 
         var response = Data("HTTP/1.1 \(status.line)\r\n".utf8)
@@ -218,21 +231,28 @@ final class HelperHTTPServer {
 
     // MARK: - ルーティング
 
-    private func result(for request: Request?) -> (Status, [String: Any]) {
+    /// リクエストを処理してステータスとレスポンスボディを返す。
+    /// 副作用として、受け入れ条件で弾いた場合は理由を `lastRejection` に記録する。
+    ///
+    /// ステータスコードの使い分け(API 契約。PLAN.md と揃えること):
+    /// - リクエストの形式不正・GET 以外 → `400`
+    /// - 受け入れ条件を満たさない → `403`（ボディは最小限）
+    /// - 未知のエンドポイント・再生系のエラー → `200` + `{ok: false, error}`
+    private func process(_ request: Request?) -> (Status, [String: Any]) {
         guard let request else {
-            return (.badRequest, errorBody("malformed request"))
+            return (.badRequest, Self.minimalErrorBody("malformed request"))
         }
         guard request.method == "GET" else {
-            return (.badRequest, errorBody("unsupported method: \(request.method)"))
+            return (.badRequest, Self.minimalErrorBody("unsupported method: \(request.method)"))
         }
         if let reason = Self.rejectionReason(for: request) {
             lastRejection = reason
-            return (.forbidden, errorBody(reason))
+            return (.forbidden, Self.minimalErrorBody(reason))
         }
         lastRejection = nil
 
         guard let components = URLComponents(string: request.target) else {
-            return (.badRequest, errorBody("malformed request target"))
+            return (.badRequest, Self.minimalErrorBody("malformed request target"))
         }
         return (.ok, route(path: components.path, queryItems: components.queryItems))
     }
@@ -278,6 +298,13 @@ final class HelperHTTPServer {
         } catch {
             return errorBody(String(describing: error))
         }
+    }
+
+    /// 受け入れ前に弾いたリクエスト(400 / 403)用の最小ボディ。
+    /// 再生状態を載せないのは、多層防御の一枚が破れたときに音源の絶対パス等を
+    /// 渡さないため。プラグインは `error` だけ読めば切り分けできる。
+    private static func minimalErrorBody(_ message: String) -> [String: Any] {
+        ["ok": false, "error": message]
     }
 
     private func errorBody(_ message: String) -> [String: Any] {

@@ -32,6 +32,9 @@ MuseScore {
 
     // ── 実行時状態 ────────────────────────────────────────────────────────
     property bool helperConnected: false
+    // ヘルパーは応答しているが受け入れ条件で弾かれている(未接続とは区別する)
+    property bool helperRejected: false
+    property string rejectionText: ""
     property string helperState: "stopped"   // ヘルパー側: stopped | playing | paused
     property string playState: "stopped"     // プラグイン側トランスポート状態
     property int audioPosMs: 0
@@ -125,9 +128,13 @@ MuseScore {
     // ── HTTP ──────────────────────────────────────────────────────────────
     // cb(ok, json)。ok はヘルパー応答の ok フィールド(接続失敗時は false, json=null)
     //
-    // ヘルパーは clientHeader が付いたリクエストしか受け付けない。ブラウザは
-    // クロスオリジンでカスタムヘッダを付けられない(preflight が必要で、ヘルパーは
-    // CORS 許可を返さない)ため、これが Web ページからの乗っ取りを防ぐ鍵になる。
+    // ヘルパーは clientHeader が付いたリクエストしか受け付けない(値は見ない。存在のみ)。
+    // ブラウザはクロスオリジンでカスタムヘッダを付けられない(preflight が必要で、
+    // ヘルパーは CORS 許可を返さない)ため、これが Web ページからの乗っ取りを防ぐ鍵になる。
+    //
+    // 403 は「ヘルパーは動いているが受け入れ条件を満たさなかった」であって未接続ではない。
+    // 未接続(json=null)と区別してユーザーに理由を出さないと、古いプラグインが
+    // キャッシュされたまま「ヘルパー未接続」と誤診断されるため、状態を分けて扱う。
     function httpGet(path, cb) {
         var xhr = new XMLHttpRequest()
         xhr.open("GET", helperBase + path, true)
@@ -136,12 +143,31 @@ MuseScore {
         xhr.onreadystatechange = function () {
             if (xhr.readyState !== 4) return
             var obj = null
-            if (xhr.status === 200) {
+            // 200 以外(400/403)もボディに {ok:false, error} が入っているのでパースする
+            if (xhr.status >= 200 && xhr.status < 500) {
                 try { obj = JSON.parse(xhr.responseText) } catch (e) {}
+            }
+            if (xhr.status === 403 || xhr.status === 400) {
+                root.helperRejected = true
+                root.rejectionText = (obj && obj.error) ? obj.error : ("HTTP " + xhr.status)
+            } else {
+                // 200 でも接続失敗(status=0)でも拒否状態は解除する。
+                // 解除しないと、拒否されたままヘルパーを終了したときに 🟠 のまま
+                // 「起動」ボタンも出ない状態で詰む
+                if (root.helperRejected) root.statusText = ""
+                root.helperRejected = false
+                root.rejectionText = ""
             }
             if (cb) cb(obj !== null && obj.ok === true, obj)
         }
         xhr.send()
+    }
+
+    /// ヘルパーに弾かれているときの案内文(未接続とは別物)
+    function rejectionHint() {
+        return "ヘルパーに拒否されました（" + rejectionText
+            + "）。MuseScore を再起動してプラグインを読み直してください"
+            + "（直らない場合はヘルパーが古い可能性があります）"
     }
 
     function applyStatus(obj) {
@@ -323,9 +349,12 @@ MuseScore {
         }
 
         httpGet("/status", function (ok, obj) {
-            if (obj !== null) {
+            if (ok) {
                 applyStatus(obj)
                 loadForScore()
+            } else if (helperRejected) {
+                // ヘルパーは動いている。起動を試みても無意味なので案内だけ出す
+                statusText = rejectionHint()
             } else {
                 tryLaunchHelper()
             }
@@ -361,7 +390,7 @@ MuseScore {
         running: true
         onTriggered: {
             root.httpGet("/status", function (ok, obj) {
-                if (obj !== null) {
+                if (ok) {
                     root.applyStatus(obj)
                     if (root.helperLaunchTried) {
                         root.helperLaunchTried = false
@@ -373,6 +402,9 @@ MuseScore {
                     }
                 } else {
                     root.helperConnected = false
+                    if (root.helperRejected) {
+                        root.statusText = root.rejectionHint()
+                    }
                 }
             })
         }
@@ -395,7 +427,8 @@ MuseScore {
                 spacing: 8
 
                 Text {
-                    text: root.helperConnected ? "🟢" : "🔴"
+                    // 🟠 = ヘルパーは応答しているが受け入れ条件で弾かれている
+                    text: root.helperConnected ? "🟢" : (root.helperRejected ? "🟠" : "🔴")
                     font.pixelSize: 12
                     anchors.verticalCenter: parent.verticalCenter
                 }
@@ -409,7 +442,8 @@ MuseScore {
                 Button {
                     text: "ヘルパー起動"
                     implicitHeight: 28
-                    visible: !root.helperConnected
+                    // 弾かれている場合はヘルパーが動いているので起動ボタンは出さない
+                    visible: !root.helperConnected && !root.helperRejected
                     onClicked: root.tryLaunchHelper()
                 }
                 Text {
@@ -521,12 +555,14 @@ MuseScore {
                 }
             }
 
-            // ステータス行
+            // ステータス行(拒否の案内は1行に収まらないため折り返す)
             Text {
                 width: parent.width
                 text: root.statusText
                 color: root.helperConnected ? pal.mid : root.warnColor
                 font.pixelSize: 11
+                wrapMode: Text.Wrap
+                maximumLineCount: 3
                 elide: Text.ElideRight
             }
 
