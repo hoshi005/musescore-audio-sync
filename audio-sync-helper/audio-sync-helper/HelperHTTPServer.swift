@@ -7,11 +7,44 @@ import Observation
 /// MuseScore プラグイン(QML の XMLHttpRequest)からの GET リクエストを受け、
 /// `AudioController` を操作する。API 契約は PLAN.md「HTTP API 契約」を参照。
 /// 全エンドポイントが `/status` と同形の JSON を返す(エラー時は `ok: false` + `error`)。
+///
+/// ## リクエストの受け入れ条件(Web ページからの乗っ取り防止)
+///
+/// loopback バインドだけでは、ユーザーが開いた**任意の Web ページの JavaScript**から
+/// `http://127.0.0.1:9873/...` を叩けてしまう(ブラウザは loopback 宛のリクエストも送る)。
+/// そのため、以下をすべて満たすリクエストだけを処理する。
+///
+/// 1. `Host` が `127.0.0.1:<port>` / `localhost:<port>` であること
+///    → DNS リバインディング(攻撃者ドメインを 127.0.0.1 に向ける手口)を弾く
+/// 2. `X-AudioSync-Client` ヘッダが付いていること
+///    → ブラウザはクロスオリジンのカスタムヘッダに preflight を要求し、
+///      本サーバは CORS 許可を一切返さないため、`fetch` からは成立しない
+/// 3. `Origin` / `Referer` / `Sec-Fetch-*` を含まないこと
+///    → `<img>` や `<form>` のようなヘッダを付けられない経路を弾く
+///
+/// レスポンスにも CORS 許可ヘッダを付けないため、仮にリクエストが通ってもブラウザからは
+/// 結果を読めない(ファイルの存在有無を探る用途にも使えない)。
+///
+/// なお同一ユーザー権限で動くローカルプロセスは元より何でもできるため、防御対象は
+/// あくまで「ブラウザ経由の外部サイト」である。
 @Observable
 final class HelperHTTPServer {
 
     /// 待ち受けポート
     static let port: UInt16 = 9873
+
+    /// プラグインが全リクエストに付与する識別ヘッダ(小文字で比較する)
+    static let clientHeaderName = "x-audiosync-client"
+
+    /// 受け入れる `Host` ヘッダ
+    static let allowedHosts: Set<String> = ["127.0.0.1:\(port)", "localhost:\(port)"]
+
+    /// ブラウザ由来のリクエストを示すヘッダ(1つでもあれば拒否する)
+    private static let browserHeaderNames = ["origin", "referer"]
+    private static let browserHeaderPrefix = "sec-fetch-"
+
+    /// リクエストヘッダの最大バイト数(これを超えたら切断する)
+    private static let maxHeaderBytes = 65536
 
     @ObservationIgnored private let audio: AudioController
     @ObservationIgnored private var listener: NWListener?
@@ -21,6 +54,9 @@ final class HelperHTTPServer {
 
     /// 起動失敗・待機失敗の理由(ポート衝突の切り分け用。正常時は nil)
     private(set) var lastError: String?
+
+    /// 直近に拒否したリクエストの理由(設定ミスの切り分け用。正常時は nil)
+    private(set) var lastRejection: String?
 
     init(audio: AudioController) {
         self.audio = audio
@@ -64,8 +100,22 @@ final class HelperHTTPServer {
     // MARK: - 接続処理
 
     private func handle(_ connection: NWConnection) {
+        // バインド先が loopback なので通常は成立しているが、念のため接続元も確認する
+        guard Self.isLoopback(connection.endpoint) else {
+            connection.cancel()
+            return
+        }
         connection.start(queue: .main)
         receiveRequest(connection, buffer: Data())
+    }
+
+    private static func isLoopback(_ endpoint: NWEndpoint) -> Bool {
+        guard case .hostPort(let host, _) = endpoint else { return false }
+        switch host {
+        case .ipv4(let address): return address.isLoopback
+        case .ipv6(let address): return address.isLoopback
+        default: return false
+        }
     }
 
     /// ヘッダ終端(CRLFCRLF)までデータを受信し、リクエストラインを処理する。
@@ -78,7 +128,7 @@ final class HelperHTTPServer {
 
             if buffer.range(of: Data("\r\n\r\n".utf8)) != nil {
                 self.respond(connection, requestData: buffer)
-            } else if isComplete || error != nil || buffer.count > 65536 {
+            } else if isComplete || error != nil || buffer.count > Self.maxHeaderBytes {
                 connection.cancel()
             } else {
                 self.receiveRequest(connection, buffer: buffer)
@@ -87,14 +137,16 @@ final class HelperHTTPServer {
     }
 
     private func respond(_ connection: NWConnection, requestData: Data) {
-        let target = Self.parseRequestTarget(requestData)
-        let body = route(target: target)
+        let request = Self.parseRequest(requestData)
+        let (status, body) = result(for: request)
         let json = (try? JSONSerialization.data(withJSONObject: body)) ?? Data("{\"ok\":false}".utf8)
 
-        var response = Data("HTTP/1.1 200 OK\r\n".utf8)
+        var response = Data("HTTP/1.1 \(status.line)\r\n".utf8)
         response.append(Data("Content-Type: application/json\r\n".utf8))
         response.append(Data("Content-Length: \(json.count)\r\n".utf8))
-        response.append(Data("Access-Control-Allow-Origin: *\r\n".utf8))
+        // CORS 許可は一切返さない(ブラウザからレスポンスを読めないようにする)
+        response.append(Data("X-Content-Type-Options: nosniff\r\n".utf8))
+        response.append(Data("Cache-Control: no-store\r\n".utf8))
         response.append(Data("Connection: close\r\n\r\n".utf8))
         response.append(json)
 
@@ -103,31 +155,94 @@ final class HelperHTTPServer {
         })
     }
 
-    /// リクエストラインから "/path?query" 部分を取り出す。GET 以外は nil。
-    private static func parseRequestTarget(_ requestData: Data) -> String? {
-        guard let head = String(data: requestData, encoding: .utf8),
-              let requestLine = head.components(separatedBy: "\r\n").first
-        else { return nil }
+    // MARK: - リクエストの解析
 
-        let parts = requestLine.components(separatedBy: " ")
-        guard parts.count >= 2, parts[0] == "GET" else { return nil }
-        return parts[1]
+    /// リクエストラインとヘッダ。ヘッダ名は小文字化して格納する。
+    struct Request {
+        var method: String
+        var target: String
+        var headers: [String: String]
+    }
+
+    /// レスポンスのステータス。エラー内容は従来どおり JSON 側にも載せる。
+    enum Status {
+        case ok
+        case badRequest
+        case forbidden
+
+        var line: String {
+            switch self {
+            case .ok: "200 OK"
+            case .badRequest: "400 Bad Request"
+            case .forbidden: "403 Forbidden"
+            }
+        }
+    }
+
+    static func parseRequest(_ requestData: Data) -> Request? {
+        guard let head = String(data: requestData, encoding: .utf8) else { return nil }
+
+        var lines = head.components(separatedBy: "\r\n")
+        guard !lines.isEmpty else { return nil }
+
+        let requestLine = lines.removeFirst().components(separatedBy: " ")
+        guard requestLine.count >= 2 else { return nil }
+
+        var headers: [String: String] = [:]
+        for line in lines {
+            if line.isEmpty { break }   // ヘッダ終端
+            guard let separator = line.firstIndex(of: ":") else { continue }
+            let name = line[..<separator].trimmingCharacters(in: .whitespaces).lowercased()
+            let value = line[line.index(after: separator)...].trimmingCharacters(in: .whitespaces)
+            headers[name] = value
+        }
+
+        return Request(method: requestLine[0], target: requestLine[1], headers: headers)
+    }
+
+    /// 受け入れられないリクエストの理由を返す(受け入れ可能なら nil)。
+    /// 判定条件はクラスのドキュメンテーションコメントを参照。
+    static func rejectionReason(for request: Request) -> String? {
+        guard let host = request.headers["host"], allowedHosts.contains(host.lowercased()) else {
+            return "unexpected Host header"
+        }
+        for name in request.headers.keys where
+            browserHeaderNames.contains(name) || name.hasPrefix(browserHeaderPrefix) {
+            return "browser-originated request is not allowed"
+        }
+        guard request.headers[clientHeaderName] != nil else {
+            return "missing \(clientHeaderName) header"
+        }
+        return nil
     }
 
     // MARK: - ルーティング
 
-    private func route(target: String?) -> [String: Any] {
-        guard let target,
-              let components = URLComponents(string: target)
-        else {
-            return errorBody("unsupported request (GET only)")
+    private func result(for request: Request?) -> (Status, [String: Any]) {
+        guard let request else {
+            return (.badRequest, errorBody("malformed request"))
         }
+        guard request.method == "GET" else {
+            return (.badRequest, errorBody("unsupported method: \(request.method)"))
+        }
+        if let reason = Self.rejectionReason(for: request) {
+            lastRejection = reason
+            return (.forbidden, errorBody(reason))
+        }
+        lastRejection = nil
 
-        let query: [String: String] = (components.queryItems ?? [])
+        guard let components = URLComponents(string: request.target) else {
+            return (.badRequest, errorBody("malformed request target"))
+        }
+        return (.ok, route(path: components.path, queryItems: components.queryItems))
+    }
+
+    private func route(path: String, queryItems: [URLQueryItem]?) -> [String: Any] {
+        let query: [String: String] = (queryItems ?? [])
             .reduce(into: [:]) { $0[$1.name] = $1.value }
 
         do {
-            switch components.path {
+            switch path {
             case "/status":
                 break
             case "/load":
@@ -157,7 +272,7 @@ final class HelperHTTPServer {
                 }
                 audio.setRate(value)
             default:
-                return errorBody("unknown endpoint: \(components.path)")
+                return errorBody("unknown endpoint: \(path)")
             }
             return audio.statusDictionary()
         } catch {

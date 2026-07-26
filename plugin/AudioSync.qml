@@ -14,13 +14,16 @@ MuseScore {
     id: root
     title: "Audio Sync"
     description: "譜面と外部音源を同期再生する"
-    version: "0.2.0"
+    version: "0.2.1"
     pluginType: "dialog"
     width: 560
     height: 300
 
     // ── 定数 ──────────────────────────────────────────────────────────────
     property string helperBase: "http://127.0.0.1:9873"
+    // ヘルパーが必須とする識別ヘッダ(HelperHTTPServer.clientHeaderName と対)
+    property string clientHeaderName: "X-AudioSync-Client"
+    property string clientHeaderValue: "musescore-plugin"
     // ヘルパーの状態ポーリング間隔(ms)
     property int pollIntervalMs: 500
     // アンカーオフセットの調整範囲(±60秒)と刻み(10ms)
@@ -121,9 +124,14 @@ MuseScore {
 
     // ── HTTP ──────────────────────────────────────────────────────────────
     // cb(ok, json)。ok はヘルパー応答の ok フィールド(接続失敗時は false, json=null)
+    //
+    // ヘルパーは clientHeader が付いたリクエストしか受け付けない。ブラウザは
+    // クロスオリジンでカスタムヘッダを付けられない(preflight が必要で、ヘルパーは
+    // CORS 許可を返さない)ため、これが Web ページからの乗っ取りを防ぐ鍵になる。
     function httpGet(path, cb) {
         var xhr = new XMLHttpRequest()
         xhr.open("GET", helperBase + path, true)
+        xhr.setRequestHeader(clientHeaderName, clientHeaderValue)
         xhr.timeout = 1500
         xhr.onreadystatechange = function () {
             if (xhr.readyState !== 4) return

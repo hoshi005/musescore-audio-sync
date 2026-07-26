@@ -16,6 +16,7 @@ Phase 3 は実使用のフィードバック駆動で進める。
 
 - ヘルパーが `127.0.0.1:9873` で HTTP を listen し、AVFoundation（`AVAudioPlayer`）で音源を再生する
 - プラグインは `XMLHttpRequest` でヘルパーを制御する。API 契約（`load / play / pause / stop / seek / volume / rate / status`）は PLAN.md の「HTTP API 契約」節が正
+- **全リクエストに `X-AudioSync-Client` ヘッダが必要**（Web ページからの乗っ取り防止。`Host` 検証と `Origin`/`Referer`/`Sec-Fetch-*` 拒否も併用。詳細は PLAN.md「リクエストの受け入れ条件」と `HelperHTTPServer` のクラスコメント）。curl で叩くときは `-H 'X-AudioSync-Client: musescore-plugin'` を付ける
 
 ### 同期の仕組み（プラグイン側の要点）
 
@@ -32,8 +33,8 @@ Phase 3 は実使用のフィードバック駆動で進める。
 cd audio-sync-helper
 xcodebuild -project audio-sync-helper.xcodeproj -scheme audio-sync-helper -configuration Debug build
 
-# ヘルパー API の手動確認（例）
-curl "http://127.0.0.1:9873/status"
+# ヘルパー API の手動確認（例。識別ヘッダがないと 403 になる）
+curl -H 'X-AudioSync-Client: musescore-plugin' "http://127.0.0.1:9873/status"
 ```
 
 ## MuseScore プラグイン開発の運用知識（Phase 0〜2 で確認済み）
