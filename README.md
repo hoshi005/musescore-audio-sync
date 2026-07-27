@@ -10,6 +10,8 @@ Select any note in your score, press ▶ in the plugin, and the audio file seeks
 position and starts together with the score. Existing plugins can only start both from the
 beginning with a fixed offset — **starting from the middle is what makes this one different**.
 
+![Clicking a note in bar 47 and pressing play: the audio jumps to 1:32 and runs with the score](docs/demo.gif)
+
 **[Download the latest release](https://github.com/hoshi005/musescore-audio-sync/releases/latest)** ·
 [Plugin page on musescore.org](https://musescore.org/en/node/394997) ·
 [日本語の README はこちら](README.ja.md)
@@ -40,29 +42,34 @@ components: the QML plugin and a small menu bar app that does the playback, talk
 
 - macOS (Apple Silicon / Intel)
 - MuseScore Studio 4.6 or later (developed and tested on 4.7.3)
-- Xcode (to build the helper — prebuilt binaries are not published yet)
 
 ## Setup
 
-1. **Build the helper**
+Both files are on the [latest release](https://github.com/hoshi005/musescore-audio-sync/releases/latest)
+page. **You need both** — the plugin cannot play audio on its own.
 
-   ```bash
-   cd audio-sync-helper
-   xcodebuild -project audio-sync-helper.xcodeproj -scheme audio-sync-helper -configuration Debug -derivedDataPath build build
-   ```
+1. **Install the helper** — unzip `audio-sync-helper-<version>.zip`, move `audio-sync-helper.app`
+   to your Applications folder and launch it. A waveform icon appears in the menu bar.
 
-2. **Install the plugin**
+   The app is signed and notarized by Apple, so it opens normally — no right-click workaround.
 
-   ```bash
-   ln -s "$(pwd)/plugin/AudioSync.qml" ~/Documents/MuseScore4/Plugins/AudioSync.qml
-   ```
-
-   Launch MuseScore and enable **Audio Sync** under [Home] → [Plugins].
+2. **Install the plugin** — put `AudioSync.qml` in `~/Documents/MuseScore4/Plugins/`, then launch
+   MuseScore and enable **Audio Sync** under [Home] → [Plugins].
 
 3. **Tell the plugin where the helper is** (optional — only for the "launch helper" button)
 
    Set `helperAppPath` in `~/Documents/MuseScore4/Plugins/audio-sync.ini` to the absolute path
-   of the `audio-sync-helper.app` you built.
+   of `audio-sync-helper.app`.
+
+### Building from source
+
+Only needed if you want to modify the helper.
+
+```bash
+cd audio-sync-helper
+xcodebuild -project audio-sync-helper.xcodeproj -scheme audio-sync-helper -configuration Debug -derivedDataPath build build
+ln -s "$(pwd)/../plugin/AudioSync.qml" ~/Documents/MuseScore4/Plugins/AudioSync.qml
+```
 
 ## Updating
 
@@ -117,6 +124,7 @@ No CORS headers are returned either, so a browser cannot read the response.
 | `spike/` | Throwaway code from the feasibility spike (Phase 0) |
 | `PLAN.md` | Development plan, HTTP API contract, decision log (Japanese) |
 | `docs/RELEASING.md` | Release runbook and pitfalls (Japanese) |
+| `docs/demo.gif` | The demo animation used above |
 | `CLAUDE.md` | Developer notes and constraints (Japanese) |
 | `LICENSE` | GNU General Public License v3.0 |
 
