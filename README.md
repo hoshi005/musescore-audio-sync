@@ -10,6 +10,8 @@ Select any note in your score, press ▶ in the plugin, and the audio file seeks
 position and starts together with the score. Existing plugins can only start both from the
 beginning with a fixed offset — **starting from the middle is what makes this one different**.
 
+**[Download the latest release](https://github.com/hoshi005/musescore-audio-sync/releases/latest)** ·
+[Plugin page on musescore.org](https://musescore.org/en/node/394997) ·
 [日本語の README はこちら](README.ja.md)
 
 ## How it works

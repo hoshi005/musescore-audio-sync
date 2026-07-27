@@ -204,8 +204,8 @@ Phase 4 の「あったら嬉しい」とは別枠。公開前に片付けるも
 - [ ] デモ GIF / 動画（差別化点である「途中の小節からの同期再生」は動きで見せる）— **公開後に追加でよい**（画面収録に時間がかかるうえ、musescore.org の登録に必須ではない。登録時は静止画1枚でも足りる）
 - [x] 配布ビルドの自動化 — `tools/release.sh`（archive → Developer ID 書き出し → notarization → staple → 配布 zip）。認証情報は shlab-context の `secrets/shared/` を参照し、リポジトリには置かない
 - [x] GitHub Releases で配布 — `v0.3.0`（ヘルパーの zip とプラグインの .qml を両方添付。musescore.org からの利用者は git を使わない前提で、1ページで両方揃うようにする）
-- [ ] **リポジトリを Public にする**（Private のままでは Releases も README も外から見えない）
-- [ ] musescore.org のプラグインリポジトリへ登録（Download → Plugins →「+ Add new plugin」。審査なし）
+- [x] **リポジトリを Public にする** — 2026-07-27 実施。トピック（`musescore-plugin` 等）も設定済み
+- [x] musescore.org のプラグインリポジトリへ登録 — https://musescore.org/ja/node/394997 （2026-07-27。Short name は記号不可のため `audiosync`。API compatibility = 4.x、カテゴリ = Playback）
 
 ---
 
