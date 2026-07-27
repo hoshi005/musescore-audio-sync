@@ -54,16 +54,13 @@ curl -H 'X-AudioSync-Client: musescore-plugin' "http://127.0.0.1:9873/status"
 
 ## 配布（tools/release.sh）
 
-- **プラグインとヘルパーのバージョンは常に揃えて上げる**（`plugin/AudioSync.qml` の `version` と Xcode の `MARKETING_VERSION`）。利用者は両者をセットで更新する必要があるため、番号がずれていると「どれとどれが対なのか」が分からなくなる
+**手順・落とし穴の全体は `docs/RELEASING.md` が正。** リリース作業をするときはそちらを読むこと。
+ここにはコードを触るときに知っておくべき点だけ残す。
 
+- **プラグインとヘルパーのバージョンは常に揃えて上げる**（`plugin/AudioSync.qml` の `version` と Xcode の `MARKETING_VERSION`）。利用者は両者をセットで更新する必要があるため、番号がずれていると「どれとどれが対なのか」が分からなくなる
 - **`xcodebuild build` の成果物は配布できない**。`com.apple.security.get-task-allow`（デバッガ接続を許すエンタイトルメント）が残り、notarization が Invalid で弾かれる。必ず `archive` + `exportArchive`（`method: developer-id`）を使う。スクリプトは提出前にこれを検査する
 - **`notarytool submit --wait` は Invalid でも終了コード 0 を返す**。`status: Accepted` を自前で確認しないと、公証されていない .app を配ってしまう
 - 認証情報は `~/Documents/develop/shlab-context/secrets/shared/`（App Store Connect API キー）。環境変数 `SECRETS_DIR` で変更可。**リポジトリには置かない**
-- 配布前の最終確認は、zip を展開して隔離属性を付け Gatekeeper に判定させる（`accepted / source=Notarized Developer ID` なら利用者は右クリック不要で起動できる）
-  ```bash
-  xattr -w com.apple.quarantine '0081;00000000;Safari;' audio-sync-helper.app
-  spctl --assess --type execute --verbose=4 audio-sync-helper.app
-  ```
 - シェルスクリプトで `cmd | grep -q` を書かないこと。grep が先に終了して上流が SIGPIPE で落ち、`set -o pipefail` に引っかかる（実際にこれで誤検知した）
 
 ## MuseScore プラグイン開発の運用知識（Phase 0〜2 で確認済み）

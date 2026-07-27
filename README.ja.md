@@ -111,6 +111,7 @@ MuseScore はプラグインの QML をキャッシュするため、再起動�
 | `plugin/AudioSync.qml` | MuseScore 4 プラグイン |
 | `spike/` | 技術検証用の使い捨てコード（Phase 0） |
 | `PLAN.md` | 開発計画・API 契約・決定事項ログ |
+| `docs/RELEASING.md` | リリース手順と落とし穴のまとめ |
 | `CLAUDE.md` | 開発者向けの技術情報・制約まとめ |
 | `LICENSE` | GNU General Public License v3.0 |
 

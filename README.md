@@ -116,6 +116,7 @@ No CORS headers are returned either, so a browser cannot read the response.
 | `plugin/AudioSync.qml` | MuseScore 4 plugin |
 | `spike/` | Throwaway code from the feasibility spike (Phase 0) |
 | `PLAN.md` | Development plan, HTTP API contract, decision log (Japanese) |
+| `docs/RELEASING.md` | Release runbook and pitfalls (Japanese) |
 | `CLAUDE.md` | Developer notes and constraints (Japanese) |
 | `LICENSE` | GNU General Public License v3.0 |
 
