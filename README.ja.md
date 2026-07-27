@@ -9,6 +9,8 @@ MuseScore 4 の譜面再生と外部音源（mp3/wav 等）をタイミング同
 譜面の**任意の小節を選択して再生すると、音源がその位置へ自動シークされて譜面と同時に鳴ります**。
 既存の類似プラグイン（頭出しの同時スタートのみ）との最大の違いがこの「途中からの同期再生」です。
 
+**[最新リリースをダウンロード](https://github.com/hoshi005/musescore-audio-sync/releases/latest)** ·
+[musescore.org のプラグインページ](https://musescore.org/ja/node/394997) ·
 [English README](README.md)
 
 ## 仕組み
