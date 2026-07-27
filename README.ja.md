@@ -9,6 +9,8 @@ MuseScore 4 の譜面再生と外部音源（mp3/wav 等）をタイミング同
 譜面の**任意の小節を選択して再生すると、音源がその位置へ自動シークされて譜面と同時に鳴ります**。
 既存の類似プラグイン（頭出しの同時スタートのみ）との最大の違いがこの「途中からの同期再生」です。
 
+![47小節目の音符を選んで再生すると、音源が 1:32 へジャンプして譜面と一緒に進む](docs/demo.gif)
+
 **[最新リリースをダウンロード](https://github.com/hoshi005/musescore-audio-sync/releases/latest)** ·
 [musescore.org のプラグインページ](https://musescore.org/ja/node/394997) ·
 [English README](README.md)
@@ -37,29 +39,34 @@ MuseScore 4 のプラグイン（QML）は音声を再生できないため（Qt
 
 - macOS（Apple Silicon / Intel）
 - MuseScore Studio 4.6 以降（4.7.3 で開発・検証）
-- Xcode（ヘルパーのビルド用）
 
 ## セットアップ
 
-1. **ヘルパーをビルド**
+どちらのファイルも[最新リリース](https://github.com/hoshi005/musescore-audio-sync/releases/latest)ページにあります。
+**両方必要です**（プラグイン単体では音を鳴らせません）。
 
-   ```bash
-   cd audio-sync-helper
-   xcodebuild -project audio-sync-helper.xcodeproj -scheme audio-sync-helper -configuration Debug -derivedDataPath build build
-   ```
+1. **ヘルパーを入れる** — `audio-sync-helper-<version>.zip` を展開し、`audio-sync-helper.app` を
+   アプリケーションフォルダに移して起動。メニューバーに波形アイコンが出ます。
 
-2. **プラグインをインストール**
+   Apple の公証済みなので、右クリックで開くような操作は不要です。
 
-   ```bash
-   ln -s "$(pwd)/plugin/AudioSync.qml" ~/Documents/MuseScore4/Plugins/AudioSync.qml
-   ```
-
-   MuseScore を起動し、[ホーム] → [プラグイン] で **Audio Sync** を有効化。
+2. **プラグインを入れる** — `AudioSync.qml` を `~/Documents/MuseScore4/Plugins/` に置き、
+   MuseScore を起動して [ホーム] → [プラグイン] で **Audio Sync** を有効化。
 
 3. **ヘルパーの場所をプラグインに教える**（任意。「ヘルパー起動」ボタンを使う場合）
 
-   `~/Documents/MuseScore4/Plugins/audio-sync.ini` の `helperAppPath` にビルドした
+   `~/Documents/MuseScore4/Plugins/audio-sync.ini` の `helperAppPath` に
    `audio-sync-helper.app` の絶対パスを設定。
+
+### ソースからビルドする場合
+
+ヘルパーを改造したいときだけ必要です。
+
+```bash
+cd audio-sync-helper
+xcodebuild -project audio-sync-helper.xcodeproj -scheme audio-sync-helper -configuration Debug -derivedDataPath build build
+ln -s "$(pwd)/../plugin/AudioSync.qml" ~/Documents/MuseScore4/Plugins/AudioSync.qml
+```
 
 ## 更新するとき
 
@@ -112,6 +119,7 @@ MuseScore はプラグインの QML をキャッシュするため、再起動�
 | `spike/` | 技術検証用の使い捨てコード（Phase 0） |
 | `PLAN.md` | 開発計画・API 契約・決定事項ログ |
 | `docs/RELEASING.md` | リリース手順と落とし穴のまとめ |
+| `docs/demo.gif` | 冒頭で使っているデモ画像 |
 | `CLAUDE.md` | 開発者向けの技術情報・制約まとめ |
 | `LICENSE` | GNU General Public License v3.0 |
 
