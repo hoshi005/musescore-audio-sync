@@ -29,6 +29,15 @@ struct MenuBarView: View {
                     .lineLimit(2)
             }
 
+            // 受け入れ条件で弾いたリクエストの理由。プラグインが古いまま(識別ヘッダ未送信)で
+            // 「つながらない」ときの切り分けに使う。
+            if let lastRejection = server.lastRejection {
+                Text("拒否したリクエスト: \(lastRejection)")
+                    .font(.caption2)
+                    .foregroundStyle(.orange)
+                    .lineLimit(2)
+            }
+
             Divider()
 
             if audio.filePath.isEmpty {
