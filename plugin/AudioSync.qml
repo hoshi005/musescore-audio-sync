@@ -30,7 +30,7 @@ MuseScore {
     id: root
     title: "Audio Sync"
     description: "譜面と外部音源を同期再生する"
-    version: "0.2.1"
+    version: "0.3.0"
     pluginType: "dialog"
     width: 560
     height: 300
