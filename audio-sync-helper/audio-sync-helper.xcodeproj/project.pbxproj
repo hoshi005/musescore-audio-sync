@@ -6,8 +6,19 @@
 	objectVersion = 77;
 	objects = {
 
+/* Begin PBXContainerItemProxy section */
+		EFD986CB2FFE49AD009F4D7C /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = EFD986A22FFE49AD009F4D7C /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = EFD986A92FFE49AD009F4D7C;
+			remoteInfo = "audio-sync-helper";
+		};
+/* End PBXContainerItemProxy section */
+
 /* Begin PBXFileReference section */
 		EFD986AA2FFE49AD009F4D7C /* audio-sync-helper.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = "audio-sync-helper.app"; sourceTree = BUILT_PRODUCTS_DIR; };
+		EFD986C22FFE49AD009F4D7C /* audio-sync-helperTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = "audio-sync-helperTests.xctest"; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
 
 /* Begin PBXFileSystemSynchronizedRootGroup section */
@@ -16,10 +27,22 @@
 			path = "audio-sync-helper";
 			sourceTree = "<group>";
 		};
+		EFD986C32FFE49AD009F4D7C /* audio-sync-helperTests */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = "audio-sync-helperTests";
+			sourceTree = "<group>";
+		};
 /* End PBXFileSystemSynchronizedRootGroup section */
 
 /* Begin PBXFrameworksBuildPhase section */
 		EFD986A72FFE49AD009F4D7C /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		EFD986C52FFE49AD009F4D7C /* Frameworks */ = {
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
@@ -41,6 +64,7 @@
 			isa = PBXGroup;
 			children = (
 				EFD986AA2FFE49AD009F4D7C /* audio-sync-helper.app */,
+				EFD986C22FFE49AD009F4D7C /* audio-sync-helperTests.xctest */,
 			);
 			name = Products;
 			sourceTree = "<group>";
@@ -70,6 +94,29 @@
 			productReference = EFD986AA2FFE49AD009F4D7C /* audio-sync-helper.app */;
 			productType = "com.apple.product-type.application";
 		};
+		EFD986C12FFE49AD009F4D7C /* audio-sync-helperTests */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = EFD986C72FFE49AD009F4D7C /* Build configuration list for PBXNativeTarget "audio-sync-helperTests" */;
+			buildPhases = (
+				EFD986C42FFE49AD009F4D7C /* Sources */,
+				EFD986C52FFE49AD009F4D7C /* Frameworks */,
+				EFD986C62FFE49AD009F4D7C /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				EFD986CA2FFE49AD009F4D7C /* PBXTargetDependency */,
+			);
+			fileSystemSynchronizedGroups = (
+				EFD986C32FFE49AD009F4D7C /* audio-sync-helperTests */,
+			);
+			name = "audio-sync-helperTests";
+			packageProductDependencies = (
+			);
+			productName = "audio-sync-helperTests";
+			productReference = EFD986C22FFE49AD009F4D7C /* audio-sync-helperTests.xctest */;
+			productType = "com.apple.product-type.bundle.unit-test";
+		};
 /* End PBXNativeTarget section */
 
 /* Begin PBXProject section */
@@ -82,6 +129,10 @@
 				TargetAttributes = {
 					EFD986A92FFE49AD009F4D7C = {
 						CreatedOnToolsVersion = 26.6;
+					};
+					EFD986C12FFE49AD009F4D7C = {
+						CreatedOnToolsVersion = 26.6;
+						TestTargetID = EFD986A92FFE49AD009F4D7C;
 					};
 				};
 			};
@@ -100,12 +151,20 @@
 			projectRoot = "";
 			targets = (
 				EFD986A92FFE49AD009F4D7C /* audio-sync-helper */,
+				EFD986C12FFE49AD009F4D7C /* audio-sync-helperTests */,
 			);
 		};
 /* End PBXProject section */
 
 /* Begin PBXResourcesBuildPhase section */
 		EFD986A82FFE49AD009F4D7C /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		EFD986C62FFE49AD009F4D7C /* Resources */ = {
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
@@ -122,7 +181,22 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		EFD986C42FFE49AD009F4D7C /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXSourcesBuildPhase section */
+
+/* Begin PBXTargetDependency section */
+		EFD986CA2FFE49AD009F4D7C /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = EFD986A92FFE49AD009F4D7C /* audio-sync-helper */;
+			targetProxy = EFD986CB2FFE49AD009F4D7C /* PBXContainerItemProxy */;
+		};
+/* End PBXTargetDependency section */
 
 /* Begin XCBuildConfiguration section */
 		EFD986B32FFE49AF009F4D7C /* Debug */ = {
@@ -311,6 +385,46 @@
 			};
 			name = Release;
 		};
+		EFD986C82FFE49AD009F4D7C /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = CFBV6A4UV7;
+				GENERATE_INFOPLIST_FILE = YES;
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = "jp.co.shlab.audio-sync-helperTests";
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SWIFT_APPROACHABLE_CONCURRENCY = YES;
+				SWIFT_DEFAULT_ACTOR_ISOLATION = MainActor;
+				SWIFT_EMIT_LOC_STRINGS = NO;
+				SWIFT_UPCOMING_FEATURE_MEMBER_IMPORT_VISIBILITY = YES;
+				SWIFT_VERSION = 5.0;
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/audio-sync-helper.app/$(BUNDLE_EXECUTABLE_FOLDER_PATH)/audio-sync-helper";
+			};
+			name = Debug;
+		};
+		EFD986C92FFE49AD009F4D7C /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = CFBV6A4UV7;
+				GENERATE_INFOPLIST_FILE = YES;
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = "jp.co.shlab.audio-sync-helperTests";
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SWIFT_APPROACHABLE_CONCURRENCY = YES;
+				SWIFT_DEFAULT_ACTOR_ISOLATION = MainActor;
+				SWIFT_EMIT_LOC_STRINGS = NO;
+				SWIFT_UPCOMING_FEATURE_MEMBER_IMPORT_VISIBILITY = YES;
+				SWIFT_VERSION = 5.0;
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/audio-sync-helper.app/$(BUNDLE_EXECUTABLE_FOLDER_PATH)/audio-sync-helper";
+			};
+			name = Release;
+		};
 /* End XCBuildConfiguration section */
 
 /* Begin XCConfigurationList section */
@@ -328,6 +442,15 @@
 			buildConfigurations = (
 				EFD986B62FFE49AF009F4D7C /* Debug */,
 				EFD986B72FFE49AF009F4D7C /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		EFD986C72FFE49AD009F4D7C /* Build configuration list for PBXNativeTarget "audio-sync-helperTests" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				EFD986C82FFE49AD009F4D7C /* Debug */,
+				EFD986C92FFE49AD009F4D7C /* Release */,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;
