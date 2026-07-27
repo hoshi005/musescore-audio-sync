@@ -41,8 +41,13 @@ curl -H 'X-AudioSync-Client: musescore-plugin' "http://127.0.0.1:9873/status"
 ```
 
 - テストは **Swift Testing**（`import Testing`）。ターゲットは `audio-sync-helperTests`、`@testable import audio_sync_helper` で内部 API を叩く
-- **受け入れ条件（`rejectionReason(for:)`）を変更したらテストも必ず更新する**。ここが壊れても通常利用では気付けない（プラグインからは今までどおり動く）ため、テストが唯一の防波堤
+- **次の3つを変更したらテストも必ず更新する**。いずれも壊れても通常利用では気付けない（プラグインからは今までどおり動き、Web ページからの乗っ取りにだけ穴が開く）ため、テストが唯一の防波堤
+  - 受け入れ条件（`rejectionReason(for:)`）
+  - レスポンスヘッダ（`responseHead(status:contentLength:)`）— **CORS 許可ヘッダを足さないこと**
+  - 拒否レスポンスのボディ（`process(_:)` の 400 / 403 は `minimalErrorBody`）
+- **`xcodebuild test` はホストアプリを起動するため、テスト中はポート 9873 を掴む**。ヘルパー本体を起動したままテストしても実害はない（`NWListener` が失敗して `isRunning = false` になるだけ）が、「テスト中だけプラグインが繋がらない」ことはある
 - モジュール全体が `SWIFT_DEFAULT_ACTOR_ISOLATION = MainActor` のため、テストの suite には `@MainActor` を付ける
+- ガードを直したら、**わざと壊してテストが落ちることを確認する**（ミューテーションテスト）。テストが空振りしていないことの担保になる
 
 ## MuseScore プラグイン開発の運用知識（Phase 0〜2 で確認済み）
 

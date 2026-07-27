@@ -3,6 +3,25 @@ import Testing
 
 @testable import audio_sync_helper
 
+/// テスト共通の値。
+enum TestFixtures {
+    /// プラグインが使う正規の Host。ポートは実装の定数から組み立てる
+    /// （ポート番号そのものは `PortContractTests` で別途固定する）。
+    @MainActor
+    static var host: String { "127.0.0.1:\(HelperHTTPServer.port)" }
+}
+
+/// ポート番号は PLAN.md の確定事項であり、プラグイン側の `helperBase` と対になる。
+/// 変更するとプラグインが繋がらなくなるため、ここで固定して気付けるようにする。
+@MainActor
+struct PortContractTests {
+
+    @Test("待ち受けポートは 9873")
+    func portIsFixed() {
+        #expect(HelperHTTPServer.port == 9873)
+    }
+}
+
 /// リクエストの受け入れ条件（`rejectionReason(for:)`）のテスト。
 ///
 /// ここは Web ページからの乗っ取りを防ぐ最後の砦で、壊れても通常利用では気付けない
@@ -12,13 +31,13 @@ import Testing
 struct RequestAcceptanceTests {
 
     /// テスト用のリクエストを組み立てる。既定は「プラグインからの正規リクエスト」。
-    private static func request(
+    static func request(
         method: String = "GET",
         target: String = "/status",
         headers: [String: String] = [:]
     ) -> HelperHTTPServer.Request {
         var allHeaders = [
-            "host": "127.0.0.1:9873",
+            "host": TestFixtures.host,
             HelperHTTPServer.clientHeaderName: "musescore-plugin",
         ]
         for (name, value) in headers { allHeaders[name] = value }
@@ -32,7 +51,11 @@ struct RequestAcceptanceTests {
 
     // MARK: - Host 検証（DNS リバインディング対策）
 
-    @Test("受け入れる Host", arguments: ["127.0.0.1:9873", "localhost:9873", "LOCALHOST:9873"])
+    @Test("受け入れる Host", arguments: [
+        "127.0.0.1:\(HelperHTTPServer.port)",
+        "localhost:\(HelperHTTPServer.port)",
+        "LOCALHOST:\(HelperHTTPServer.port)",
+    ])
     func acceptsAllowedHost(_ host: String) {
         let request = Self.request(headers: ["host": host])
         #expect(HelperHTTPServer.rejectionReason(for: request) == nil)
@@ -40,6 +63,9 @@ struct RequestAcceptanceTests {
 
     /// 攻撃者のドメインを 127.0.0.1 に解決させると、ブラウザからは同一オリジンに見えて
     /// CORS が効かなくなる。そのときに残る差異が Host ヘッダなので、ここが防波堤になる。
+    ///
+    /// 拒否する側はポート番号もリテラルで書く（`port` から組み立てると
+    /// 「別ポートを拒否する」ケースが自己言及になって意味を失うため）。
     @Test("拒否する Host", arguments: [
         "evil.example",
         "evil.example:9873",
@@ -94,7 +120,7 @@ struct RequestAcceptanceTests {
         let request = HelperHTTPServer.Request(
             method: "GET",
             target: "/status",
-            headers: ["host": "127.0.0.1:9873"]
+            headers: ["host": TestFixtures.host]
         )
         #expect(
             HelperHTTPServer.rejectionReason(for: request)
@@ -204,5 +230,119 @@ struct StatusLineTests {
         #expect(HelperHTTPServer.Status.ok.line == "200 OK")
         #expect(HelperHTTPServer.Status.badRequest.line == "400 Bad Request")
         #expect(HelperHTTPServer.Status.forbidden.line == "403 Forbidden")
+    }
+}
+
+/// レスポンスの契約（`process(_:)` と `responseHead(status:contentLength:)`）のテスト。
+///
+/// ここで守るのは「壊れても通常利用では気付けない」性質のもの:
+/// CORS 許可ヘッダの再付与と、拒否レスポンスへの再生状態の載せ戻し。
+/// どちらもプラグインからは今までどおり動いてしまう。
+@MainActor
+struct ResponseContractTests {
+
+    private static func server() -> HelperHTTPServer {
+        HelperHTTPServer(audio: AudioController())
+    }
+
+    // MARK: - ステータスコードの使い分け
+
+    @Test("正規のリクエストは 200")
+    func acceptedRequestReturnsOK() {
+        let (status, body) = Self.server().process(RequestAcceptanceTests.request())
+        #expect(status == .ok)
+        #expect(body["ok"] as? Bool == true)
+    }
+
+    @Test("受け入れ条件を満たさないリクエストは 403")
+    func rejectedRequestReturnsForbidden() {
+        let request = RequestAcceptanceTests.request(headers: ["origin": "https://evil.example"])
+        let (status, _) = Self.server().process(request)
+        #expect(status == .forbidden)
+    }
+
+    /// `parseRequest` はメソッドをそのまま返すだけなので、GET 以外を弾くのはこちらの責務。
+    @Test("GET 以外は 400", arguments: ["POST", "PUT", "DELETE", "OPTIONS", "HEAD"])
+    func nonGETReturnsBadRequest(_ method: String) {
+        let (status, _) = Self.server().process(RequestAcceptanceTests.request(method: method))
+        #expect(status == .badRequest)
+    }
+
+    @Test("解析できなかったリクエストは 400")
+    func malformedRequestReturnsBadRequest() {
+        let (status, _) = Self.server().process(nil)
+        #expect(status == .badRequest)
+    }
+
+    /// アプリケーションレベルのエラーは 200 のまま（クライアントの分岐を単純に保つ方針）。
+    @Test("未知のエンドポイントは 200 + ok:false")
+    func unknownEndpointStaysOK() {
+        let request = RequestAcceptanceTests.request(target: "/nope")
+        let (status, body) = Self.server().process(request)
+        #expect(status == .ok)
+        #expect(body["ok"] as? Bool == false)
+        #expect(body["error"] as? String == "unknown endpoint: /nope")
+        // 再生状態は載る（プラグインが状態同期に使う）
+        #expect(body["state"] != nil)
+    }
+
+    // MARK: - 拒否レスポンスのボディ
+
+    /// 多層防御の一枚が破れたときに音源の絶対パスを渡さないため、
+    /// 400 / 403 には再生状態を載せない。
+    @Test("拒否レスポンスに再生状態を載せない", arguments: [
+        "origin",              // 403 になる
+        "sec-fetch-site",      // 403 になる
+    ])
+    func rejectionBodyIsMinimal(_ browserHeader: String) {
+        let request = RequestAcceptanceTests.request(headers: [browserHeader: "https://evil.example"])
+        let (_, body) = Self.server().process(request)
+
+        #expect(body["ok"] as? Bool == false)
+        #expect(body["error"] != nil)
+        #expect(body["path"] == nil)
+        #expect(body["state"] == nil)
+        #expect(body["positionMs"] == nil)
+        #expect(body["durationMs"] == nil)
+        #expect(body.count == 2)
+    }
+
+    @Test("400 のボディにも再生状態を載せない")
+    func badRequestBodyIsMinimal() {
+        let (_, body) = Self.server().process(RequestAcceptanceTests.request(method: "POST"))
+        #expect(body["path"] == nil)
+        #expect(body["state"] == nil)
+    }
+
+    // MARK: - レスポンスヘッダ
+
+    /// CORS 許可を返すと、受け入れ条件がすべて生きていてもブラウザからレスポンスを
+    /// 読めるようになり、`/load` のエラー有無でファイルの存在を探れてしまう。
+    /// PR #3 で塞いだ穴そのものなので、ここで固定する。
+    @Test("CORS 許可ヘッダを付けない", arguments: [
+        HelperHTTPServer.Status.ok,
+        HelperHTTPServer.Status.badRequest,
+        HelperHTTPServer.Status.forbidden,
+    ])
+    func responseHasNoCORSHeaders(_ status: HelperHTTPServer.Status) throws {
+        let head = HelperHTTPServer.responseHead(status: status, contentLength: 42)
+        let text = try #require(String(data: head, encoding: .utf8)).lowercased()
+
+        #expect(!text.contains("access-control-allow-origin"))
+        #expect(!text.contains("access-control-"))
+    }
+
+    @Test("レスポンスヘッダの内容")
+    func responseHeadContainsExpectedFields() throws {
+        let head = HelperHTTPServer.responseHead(status: .forbidden, contentLength: 42)
+        let text = try #require(String(data: head, encoding: .utf8))
+
+        #expect(text.hasPrefix("HTTP/1.1 403 Forbidden\r\n"))
+        #expect(text.contains("Content-Type: application/json\r\n"))
+        #expect(text.contains("Content-Length: 42\r\n"))
+        #expect(text.contains("X-Content-Type-Options: nosniff\r\n"))
+        #expect(text.contains("Cache-Control: no-store\r\n"))
+        // ヘッダ終端で終わる（この後にボディが続く）
+        #expect(text.hasSuffix("\r\n\r\n"))
     }
 }

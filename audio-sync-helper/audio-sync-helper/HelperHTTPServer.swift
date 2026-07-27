@@ -154,18 +154,28 @@ final class HelperHTTPServer {
         let (status, body) = process(request)
         let json = (try? JSONSerialization.data(withJSONObject: body)) ?? Data("{\"ok\":false}".utf8)
 
-        var response = Data("HTTP/1.1 \(status.line)\r\n".utf8)
-        response.append(Data("Content-Type: application/json\r\n".utf8))
-        response.append(Data("Content-Length: \(json.count)\r\n".utf8))
-        // CORS 許可は一切返さない(ブラウザからレスポンスを読めないようにする)
-        response.append(Data("X-Content-Type-Options: nosniff\r\n".utf8))
-        response.append(Data("Cache-Control: no-store\r\n".utf8))
-        response.append(Data("Connection: close\r\n\r\n".utf8))
+        var response = Self.responseHead(status: status, contentLength: json.count)
         response.append(json)
 
         connection.send(content: response, completion: .contentProcessed { _ in
             connection.cancel()
         })
+    }
+
+    /// レスポンスヘッダを組み立てる。
+    ///
+    /// **CORS 許可ヘッダ(`Access-Control-Allow-Origin` 等)は絶対に付けないこと。**
+    /// 付けるとブラウザからレスポンスを読めるようになり、`/load` のエラー有無で
+    /// ローカルファイルの存在を探れてしまう(受け入れ条件が全部生きていても穴になる)。
+    /// テストで固定しているので、追加するとテストが落ちる。
+    static func responseHead(status: Status, contentLength: Int) -> Data {
+        var head = Data("HTTP/1.1 \(status.line)\r\n".utf8)
+        head.append(Data("Content-Type: application/json\r\n".utf8))
+        head.append(Data("Content-Length: \(contentLength)\r\n".utf8))
+        head.append(Data("X-Content-Type-Options: nosniff\r\n".utf8))
+        head.append(Data("Cache-Control: no-store\r\n".utf8))
+        head.append(Data("Connection: close\r\n\r\n".utf8))
+        return head
     }
 
     // MARK: - リクエストの解析
@@ -238,7 +248,9 @@ final class HelperHTTPServer {
     /// - リクエストの形式不正・GET 以外 → `400`
     /// - 受け入れ条件を満たさない → `403`（ボディは最小限）
     /// - 未知のエンドポイント・再生系のエラー → `200` + `{ok: false, error}`
-    private func process(_ request: Request?) -> (Status, [String: Any]) {
+    ///
+    /// テスト（`ResponseContractTests`）から呼ぶため internal にしている。
+    func process(_ request: Request?) -> (Status, [String: Any]) {
         guard let request else {
             return (.badRequest, Self.minimalErrorBody("malformed request"))
         }
