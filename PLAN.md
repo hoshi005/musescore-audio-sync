@@ -196,7 +196,7 @@ MuseScore 4.7.3 実機で検証（`spike/Phase0Spike.qml` + `spike/spike_server.
 Phase 4 の「あったら嬉しい」とは別枠。公開前に片付けるもの。
 
 - [x] ローカル HTTP API のハードニング（受け入れ条件の追加、CORS 許可の撤去 — PR #3）
-- [ ] **HTTP API の自動テスト（XCTest）** — 受け入れ条件（`parseRequest` / `rejectionReason`）はヘッダの組み合わせ→期待する拒否理由のテーブルドリブンテストにできる。セキュリティガードを手動 curl だけで守るのは公開後の回帰リスクが高い。バックエンド差し替え時の互換性検証も兼ねる（PR #1・PR #3 のレビュー指摘。**Phase 4 から前倒し**）
+- [x] **HTTP API の自動テスト** — `audio-sync-helperTests` ターゲットを追加し、受け入れ条件（`rejectionReason`）と HTTP 解析（`parseRequest`）を **Swift Testing** のパラメータ化テストで固定（17 テスト / 3 スイート）。XCTest を予定していたが、`@Test(arguments:)` がテーブルドリブンにそのまま合うため Swift Testing を採用（PR #1・PR #3 のレビュー指摘。Phase 4 から前倒し）
 - [ ] LICENSE の追加（プラグインは MuseScore 本体に合わせて GPL-3.0 が無難）
 - [ ] 英語 README（musescore.org は英語圏中心。日本語は `README.ja.md` へ）
 - [ ] macOS 限定・MuseScore 4.6+ という前提を冒頭に明記（利用者の大半は Windows）

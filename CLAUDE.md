@@ -33,9 +33,16 @@ Phase 3 は実使用のフィードバック駆動で進める。
 cd audio-sync-helper
 xcodebuild -project audio-sync-helper.xcodeproj -scheme audio-sync-helper -configuration Debug build
 
+# テスト（リクエストの受け入れ条件・HTTP 解析）
+xcodebuild test -project audio-sync-helper.xcodeproj -scheme audio-sync-helper -destination 'platform=macOS'
+
 # ヘルパー API の手動確認（例。識別ヘッダがないと 403 になる）
 curl -H 'X-AudioSync-Client: musescore-plugin' "http://127.0.0.1:9873/status"
 ```
+
+- テストは **Swift Testing**（`import Testing`）。ターゲットは `audio-sync-helperTests`、`@testable import audio_sync_helper` で内部 API を叩く
+- **受け入れ条件（`rejectionReason(for:)`）を変更したらテストも必ず更新する**。ここが壊れても通常利用では気付けない（プラグインからは今までどおり動く）ため、テストが唯一の防波堤
+- モジュール全体が `SWIFT_DEFAULT_ACTOR_ISOLATION = MainActor` のため、テストの suite には `@MainActor` を付ける
 
 ## MuseScore プラグイン開発の運用知識（Phase 0〜2 で確認済み）
 
