@@ -36,6 +36,9 @@ xcodebuild -project audio-sync-helper.xcodeproj -scheme audio-sync-helper -confi
 # テスト（リクエストの受け入れ条件・HTTP 解析）
 xcodebuild test -project audio-sync-helper.xcodeproj -scheme audio-sync-helper -destination 'platform=macOS'
 
+# 配布用ビルド（署名 + notarization + staple → dist/audio-sync-helper-<version>.zip）
+tools/release.sh
+
 # ヘルパー API の手動確認（例。識別ヘッダがないと 403 になる）
 curl -H 'X-AudioSync-Client: musescore-plugin' "http://127.0.0.1:9873/status"
 ```
@@ -48,6 +51,18 @@ curl -H 'X-AudioSync-Client: musescore-plugin' "http://127.0.0.1:9873/status"
 - **`xcodebuild test` はホストアプリを起動するため、テスト中はポート 9873 を掴む**。ヘルパー本体を起動したままテストしても実害はない（`NWListener` が失敗して `isRunning = false` になるだけ）が、「テスト中だけプラグインが繋がらない」ことはある
 - モジュール全体が `SWIFT_DEFAULT_ACTOR_ISOLATION = MainActor` のため、テストの suite には `@MainActor` を付ける
 - ガードを直したら、**わざと壊してテストが落ちることを確認する**（ミューテーションテスト）。テストが空振りしていないことの担保になる
+
+## 配布（tools/release.sh）
+
+- **`xcodebuild build` の成果物は配布できない**。`com.apple.security.get-task-allow`（デバッガ接続を許すエンタイトルメント）が残り、notarization が Invalid で弾かれる。必ず `archive` + `exportArchive`（`method: developer-id`）を使う。スクリプトは提出前にこれを検査する
+- **`notarytool submit --wait` は Invalid でも終了コード 0 を返す**。`status: Accepted` を自前で確認しないと、公証されていない .app を配ってしまう
+- 認証情報は `~/Documents/develop/shlab-context/secrets/shared/`（App Store Connect API キー）。環境変数 `SECRETS_DIR` で変更可。**リポジトリには置かない**
+- 配布前の最終確認は、zip を展開して隔離属性を付け Gatekeeper に判定させる（`accepted / source=Notarized Developer ID` なら利用者は右クリック不要で起動できる）
+  ```bash
+  xattr -w com.apple.quarantine '0081;00000000;Safari;' audio-sync-helper.app
+  spctl --assess --type execute --verbose=4 audio-sync-helper.app
+  ```
+- シェルスクリプトで `cmd | grep -q` を書かないこと。grep が先に終了して上流が SIGPIPE で落ち、`set -o pipefail` に引っかかる（実際にこれで誤検知した）
 
 ## MuseScore プラグイン開発の運用知識（Phase 0〜2 で確認済み）
 

@@ -201,8 +201,9 @@ Phase 4 の「あったら嬉しい」とは別枠。公開前に片付けるも
 - [x] LICENSE の追加 — **リポジトリ全体を GPL-3.0 で統一**（MuseScore 本体が GPL-3.0 で、プラグインを同じライセンスにするのがエコシステム上もっとも摩擦が少ない。ヘルパーは別プロセスなので技術的には分離できるが、1リポジトリ2ライセンスは利用者の判断コストが上がるため採らない）。単体で配布される `plugin/AudioSync.qml` には短いライセンスヘッダを埋め込む
 - [x] 英語 README — `README.md` を英語（正）にし、日本語は `README.ja.md` へ退避。相互リンクあり
 - [x] macOS 限定・MuseScore 4.6+ という前提を冒頭に明記 — 両言語の README で、タイトル直下の引用ブロックに「macOS 専用 / MuseScore Studio 4.6 以降 / Windows・Linux 未対応」を置いた（利用者の大半は Windows のため、スクロールせずに見える位置に置くのが重要）
-- [ ] デモ GIF / 動画（差別化点である「途中の小節からの同期再生」は動きで見せる）
-- [ ] 配布ビルド: Developer ID 署名 + Hardened Runtime + notarization + staple → GitHub Releases
+- [ ] デモ GIF / 動画（差別化点である「途中の小節からの同期再生」は動きで見せる）— **公開後に追加でよい**（画面収録に時間がかかるうえ、musescore.org の登録に必須ではない。登録時は静止画1枚でも足りる）
+- [x] 配布ビルドの自動化 — `tools/release.sh`（archive → Developer ID 書き出し → notarization → staple → 配布 zip）。認証情報は shlab-context の `secrets/shared/` を参照し、リポジトリには置かない
+- [ ] GitHub Releases で配布（バージョン番号を決めてタグを打つ）
 - [ ] musescore.org のプラグインリポジトリへ登録（Download → Plugins →「+ Add new plugin」。審査なし）
 
 ---
