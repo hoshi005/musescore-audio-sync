@@ -104,8 +104,20 @@ MuseScore はプラグインの QML をキャッシュするため、再起動�
 | `spike/` | 技術検証用の使い捨てコード（Phase 0） |
 | `PLAN.md` | 開発計画・API 契約・決定事項ログ |
 | `CLAUDE.md` | 開発者向けの技術情報・制約まとめ |
+| `LICENSE` | GNU General Public License v3.0 |
 
 ## 開発状況
 
 Phase 0（技術検証）〜 Phase 2（同期再生の実装）まで完了。
 現在は Phase 3（実使用のフィードバックに基づく調整機能の熟成）。詳細は `PLAN.md` を参照。
+
+## ライセンス
+
+**GNU General Public License v3.0**（プラグイン・ヘルパーとも）。詳細は [LICENSE](LICENSE) を参照。
+
+Copyright (C) 2026 SH Lab (Susumu Hoshikawa)
+
+MuseScore Studio 本体が GPL-3.0 であり、プラグインは同じライセンスで配布するのが
+エコシステム上もっとも摩擦が少ないため、リポジトリ全体を GPL-3.0 で統一しています
+（ヘルパーは HTTP 越しの別プロセスなので技術的には分離できますが、
+1リポジトリ2ライセンスは利用者の判断コストが上がるため採りませんでした）。
