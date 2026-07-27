@@ -1,123 +1,127 @@
 # MuseScore Audio Sync
 
-MuseScore 4 の譜面再生と外部音源（mp3/wav 等）をタイミング同期させて一緒に再生するツール。
+Play a backing track **in sync with your MuseScore score** — starting from any measure you click.
 
-譜面の**任意の小節を選択して再生すると、音源がその位置へ自動シークされて譜面と同時に鳴ります**。
-既存の類似プラグイン（頭出しの同時スタートのみ）との最大の違いがこの「途中からの同期再生」です。
+> **Requirements: macOS only. MuseScore Studio 4.6 or later.**
+> The plugin needs a companion macOS app to play audio (see [How it works](#how-it-works)).
+> Windows and Linux are not supported yet.
 
-## 仕組み
+Select any note in your score, press ▶ in the plugin, and the audio file seeks to the matching
+position and starts together with the score. Existing plugins can only start both from the
+beginning with a fixed offset — **starting from the middle is what makes this one different**.
 
-MuseScore 4 のプラグイン（QML）は音声を再生できないため（QtMultimedia 非同梱）、
-音声再生を担う常駐ヘルパーアプリと HTTP で連携する2コンポーネント構成です。
+[日本語の README はこちら](README.ja.md)
+
+## How it works
+
+MuseScore 4 plugins cannot play audio (QtMultimedia is not bundled), so this project ships two
+components: the QML plugin and a small menu bar app that does the playback, talking over HTTP.
 
 ```
 ┌─────────────────────────┐          ┌──────────────────────────┐
-│ MuseScore 4             │   HTTP   │ audio-sync-helper        │
-│ ┌─────────────────────┐ │ localhost│  (メニューバー常駐)       │
-│ │ AudioSync.qml       │─┼─────────▶│  AVFoundation で再生     │
-│ │ 選択位置の演奏時刻を │ │  :9873   │  load/play/pause/seek/   │
-│ │ 計算して音源をシーク │ │          │  volume/rate/status      │
+│ MuseScore Studio 4      │   HTTP   │ audio-sync-helper        │
+│ ┌─────────────────────┐ │ localhost│  (menu bar app)          │
+│ │ AudioSync.qml       │─┼─────────▶│  plays via AVFoundation  │
+│ │ computes the play   │ │  :9873   │  load/play/pause/seek/   │
+│ │ time of selection   │ │          │  volume/rate/status      │
 │ └─────────────────────┘ │          └──────────────────────────┘
 └─────────────────────────┘
 ```
 
-- プラグインが `Cursor.time(includeRepeats)` で選択位置の演奏時刻(ms)をテンポマップから計算
-- ヘルパーの音源を「演奏時刻 + アンカーオフセット」へシークしてから、譜面と音源を同時発火
-- テンポが一定で楽譜のテンポ記号と一致している音源（DAW 打ち込み・クリック録音等）が前提
+- The plugin uses `Cursor.time(includeRepeats)` to compute the play time (ms) of the selected
+  position from the score's tempo map
+- It seeks the helper to `play time + anchor offset`, then fires the score and the audio together
+- **Your audio must have a constant tempo that matches the score** (DAW mockups, click-track
+  recordings). Human performances with fluctuating tempo are out of scope for now
 
-## 必要環境
+## Requirements
 
-- macOS（Apple Silicon / Intel）
-- MuseScore Studio 4.6 以降（4.7.3 で開発・検証）
-- Xcode（ヘルパーのビルド用）
+- macOS (Apple Silicon / Intel)
+- MuseScore Studio 4.6 or later (developed and tested on 4.7.3)
+- Xcode (to build the helper — prebuilt binaries are not published yet)
 
-## セットアップ
+## Setup
 
-1. **ヘルパーをビルド**
+1. **Build the helper**
 
    ```bash
    cd audio-sync-helper
    xcodebuild -project audio-sync-helper.xcodeproj -scheme audio-sync-helper -configuration Debug -derivedDataPath build build
    ```
 
-2. **プラグインをインストール**
+2. **Install the plugin**
 
    ```bash
    ln -s "$(pwd)/plugin/AudioSync.qml" ~/Documents/MuseScore4/Plugins/AudioSync.qml
    ```
 
-   MuseScore を起動し、[ホーム] → [プラグイン] で **Audio Sync** を有効化。
+   Launch MuseScore and enable **Audio Sync** under [Home] → [Plugins].
 
-3. **ヘルパーの場所をプラグインに教える**（任意。「ヘルパー起動」ボタンを使う場合）
+3. **Tell the plugin where the helper is** (optional — only for the "launch helper" button)
 
-   `~/Documents/MuseScore4/Plugins/audio-sync.ini` の `helperAppPath` にビルドした
-   `audio-sync-helper.app` の絶対パスを設定。
+   Set `helperAppPath` in `~/Documents/MuseScore4/Plugins/audio-sync.ini` to the absolute path
+   of the `audio-sync-helper.app` you built.
 
-## 更新するとき
+## Updating
 
-**ヘルパーとプラグインは必ずセットで更新し、MuseScore を再起動してください。**
+**Always update the helper and the plugin together, and restart MuseScore.**
 
-MuseScore はプラグインの QML をキャッシュするため、再起動しないと古いプラグインが
-動き続けます。ヘルパーだけ新しくして再起動を忘れると、両者のバージョンが食い違って
-接続できなくなります（🔴 や 🟠 の表示になります）。
+MuseScore caches plugin QML, so without a restart the old plugin keeps running. If you update
+only the helper and forget to restart, the two versions disagree and the plugin cannot connect
+(you will see 🔴 or 🟠).
 
-うまくつながらないときは、メニューバーの波形アイコンをクリックしてヘルパー側の
-表示を確認してください。「拒否したリクエスト: …」が出ていれば、バージョンの
-食い違いが原因です。
+If it will not connect, click the waveform icon in the menu bar and check the helper. If it says
+`Rejected request: …`, the versions are out of sync.
 
-## 使い方
+## Usage
 
-1. ヘルパーを起動（メニューバーに波形アイコンが出ます）
-2. MuseScore で譜面を開き、プラグインから Audio Sync を実行
-3. 「音源を選択…」で同期したい音源ファイルを選ぶ（譜面ごとに記憶されます）
-4. 音源にカウントインや無音がある場合は**アンカー**を調整（譜面の 0ms = 音源の何ms か。±60秒、10ms 刻み）
-5. 譜面の好きな小節（音符）をクリックして **▶ 選択位置から同期再生**
+1. Start the helper (a waveform icon appears in the menu bar)
+2. Open a score in MuseScore and run Audio Sync from the plugins menu
+3. Choose the audio file to sync (remembered per score)
+4. If the audio has a count-in or leading silence, adjust the **anchor** — where 0 ms of the
+   score sits in the audio (±60 s, 10 ms steps)
+5. Click any note in the score and press **▶** to play both from there
 
-動作確認には「譜面自身を [ファイル] → [書き出し] で MP3 化した音源」を使うのが確実です
-（テンポが完全一致するため、ズレがあれば即座に分かります）。
+To verify your setup, export the score itself to MP3 ([File] → [Export]) and use that as the
+audio. The tempo matches exactly, so any drift is immediately audible.
 
-## セキュリティ
+## Security
 
-ヘルパーは `127.0.0.1:9873` でのみ待ち受けます（LAN の他端末からは接続できません）。
+The helper listens on `127.0.0.1:9873` only, so other machines on your network cannot reach it.
 
-加えて、ユーザーが開いた Web ページの JavaScript から操作されないよう、
-次をすべて満たすリクエストだけを受け付けます（満たさない場合は `403`）。
+On top of that, a request is accepted only if **all** of the following hold — otherwise it gets
+`403`. This prevents any web page you happen to have open from driving the helper with
+JavaScript (browsers do send requests to loopback addresses).
 
-- `Host` が `127.0.0.1:9873` / `localhost:9873`（DNS リバインディング対策）
-- `X-AudioSync-Client` ヘッダが付いている（ブラウザはクロスオリジンでカスタムヘッダを付けられない）
-- `Origin` / `Referer` / `Sec-Fetch-*` を含まない（`<img>` や `<form>` 経由の経路を遮断）
+- `Host` is `127.0.0.1:9873` or `localhost:9873` (blocks DNS rebinding)
+- The `X-AudioSync-Client` header is present (browsers cannot set custom headers cross-origin)
+- No `Origin` / `Referer` / `Sec-Fetch-*` headers (blocks `<img>` and `<form>` style requests)
 
-レスポンスに CORS 許可ヘッダは付けないため、ブラウザから結果を読むこともできません。
+No CORS headers are returned either, so a browser cannot read the response.
 
-## 制約
+## Limitations
 
-- **同期再生は必ずプラグインの ▶ から**。MuseScore 本体のスペースキー再生はプラグインから検知できません
-- 音源はテンポ一定・楽譜一致が前提（テンポが揺れる人間の演奏録音への対応は将来構想）
-- 別の譜面に切り替えたときはプラグインを開き直してください（スコア切り替えイベントが取得できないため）
+- **Always start synced playback from the plugin's ▶ button.** The plugin cannot detect playback
+  started with the space bar or MuseScore's own transport
+- Audio must have a constant tempo matching the score
+- Reopen the plugin after switching to a different score (score-change events are not delivered)
 
-## リポジトリ構成
+## Repository layout
 
-| パス | 内容 |
-|-----|------|
-| `audio-sync-helper/` | Swift ヘルパーアプリ（SwiftUI、メニューバー常駐） |
-| `plugin/AudioSync.qml` | MuseScore 4 プラグイン |
-| `spike/` | 技術検証用の使い捨てコード（Phase 0） |
-| `PLAN.md` | 開発計画・API 契約・決定事項ログ |
-| `CLAUDE.md` | 開発者向けの技術情報・制約まとめ |
+| Path | Contents |
+|------|----------|
+| `audio-sync-helper/` | Swift helper app (SwiftUI, menu bar) |
+| `plugin/AudioSync.qml` | MuseScore 4 plugin |
+| `spike/` | Throwaway code from the feasibility spike (Phase 0) |
+| `PLAN.md` | Development plan, HTTP API contract, decision log (Japanese) |
+| `CLAUDE.md` | Developer notes and constraints (Japanese) |
 | `LICENSE` | GNU General Public License v3.0 |
 
-## 開発状況
+## License
 
-Phase 0（技術検証）〜 Phase 2（同期再生の実装）まで完了。
-現在は Phase 3（実使用のフィードバックに基づく調整機能の熟成）。詳細は `PLAN.md` を参照。
-
-## ライセンス
-
-**GNU General Public License v3.0**（プラグイン・ヘルパーとも）。詳細は [LICENSE](LICENSE) を参照。
+**GNU General Public License v3.0** (both the plugin and the helper). See [LICENSE](LICENSE).
 
 Copyright (C) 2026 SH Lab (Susumu Hoshikawa)
 
-MuseScore Studio 本体が GPL-3.0 であり、プラグインは同じライセンスで配布するのが
-エコシステム上もっとも摩擦が少ないため、リポジトリ全体を GPL-3.0 で統一しています
-（ヘルパーは HTTP 越しの別プロセスなので技術的には分離できますが、
-1リポジトリ2ライセンスは利用者の判断コストが上がるため採りませんでした）。
+MuseScore Studio itself is GPL-3.0, and matching it is the least friction for the plugin
+ecosystem, so the whole repository uses a single license.
