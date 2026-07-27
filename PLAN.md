@@ -116,7 +116,8 @@ loopback バインドだけでは、**ユーザーが開いた任意の Web ペ�
 ```
 musescore-audio-sync/
 ├── PLAN.md
-├── README.md
+├── README.md            ← 英語（正）
+├── README.ja.md         ← 日本語
 ├── audio-sync-helper/   ← Swift ヘルパーアプリ（Xcode プロジェクト、Bundle ID: jp.co.shlab.audio-sync-helper）
 ├── plugin/              ← MuseScore 4 プラグイン（.qml）
 └── spike/               ← Phase 0 検証用（使い捨て）
@@ -198,8 +199,8 @@ Phase 4 の「あったら嬉しい」とは別枠。公開前に片付けるも
 - [x] ローカル HTTP API のハードニング（受け入れ条件の追加、CORS 許可の撤去 — PR #3）
 - [x] **HTTP API の自動テスト** — `audio-sync-helperTests` ターゲットを追加し、受け入れ条件（`rejectionReason`）と HTTP 解析（`parseRequest`）を **Swift Testing** のパラメータ化テストで固定（17 テスト / 3 スイート）。XCTest を予定していたが、`@Test(arguments:)` がテーブルドリブンにそのまま合うため Swift Testing を採用（PR #1・PR #3 のレビュー指摘。Phase 4 から前倒し）
 - [x] LICENSE の追加 — **リポジトリ全体を GPL-3.0 で統一**（MuseScore 本体が GPL-3.0 で、プラグインを同じライセンスにするのがエコシステム上もっとも摩擦が少ない。ヘルパーは別プロセスなので技術的には分離できるが、1リポジトリ2ライセンスは利用者の判断コストが上がるため採らない）。単体で配布される `plugin/AudioSync.qml` には短いライセンスヘッダを埋め込む
-- [ ] 英語 README（musescore.org は英語圏中心。日本語は `README.ja.md` へ）
-- [ ] macOS 限定・MuseScore 4.6+ という前提を冒頭に明記（利用者の大半は Windows）
+- [x] 英語 README — `README.md` を英語（正）にし、日本語は `README.ja.md` へ退避。相互リンクあり
+- [x] macOS 限定・MuseScore 4.6+ という前提を冒頭に明記 — 両言語の README で、タイトル直下の引用ブロックに「macOS 専用 / MuseScore Studio 4.6 以降 / Windows・Linux 未対応」を置いた（利用者の大半は Windows のため、スクロールせずに見える位置に置くのが重要）
 - [ ] デモ GIF / 動画（差別化点である「途中の小節からの同期再生」は動きで見せる）
 - [ ] 配布ビルド: Developer ID 署名 + Hardened Runtime + notarization + staple → GitHub Releases
 - [ ] musescore.org のプラグインリポジトリへ登録（Download → Plugins →「+ Add new plugin」。審査なし）
