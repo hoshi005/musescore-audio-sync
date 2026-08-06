@@ -8,6 +8,9 @@ struct MenuBarView: View {
     /// 再生位置表示の更新間隔(秒)
     private static let refreshInterval = 0.5
 
+    /// 待機中の表示に出すアドレス(ローカライズ対象ではないので組み立てて渡す)
+    private static let listenAddress = "127.0.0.1:\(HelperHTTPServer.port)"
+
     @State private var stateText = ""
     @State private var positionText = ""
 
@@ -17,7 +20,9 @@ struct MenuBarView: View {
                 .font(.headline)
 
             Label(
-                server.isRunning ? "127.0.0.1:\(String(HelperHTTPServer.port)) で待機中" : "サーバ起動失敗",
+                server.isRunning
+                    ? String(format: String(localized: "server_listening"), Self.listenAddress)
+                    : String(localized: "server_start_failed"),
                 systemImage: server.isRunning ? "checkmark.circle.fill" : "exclamationmark.triangle.fill"
             )
             .foregroundStyle(server.isRunning ? .green : .red)
@@ -32,7 +37,7 @@ struct MenuBarView: View {
             // 受け入れ条件で弾いたリクエストの理由。プラグインが古いまま(識別ヘッダ未送信)で
             // 「つながらない」ときの切り分けに使う。
             if let lastRejection = server.lastRejection {
-                Text("拒否したリクエスト: \(lastRejection)")
+                Text(String(format: String(localized: "rejected_request"), lastRejection))
                     .font(.caption2)
                     .foregroundStyle(.orange)
                     .lineLimit(2)
@@ -41,7 +46,7 @@ struct MenuBarView: View {
             Divider()
 
             if audio.filePath.isEmpty {
-                Text("音源未ロード")
+                Text("no_audio_loaded")
                     .foregroundStyle(.secondary)
             } else {
                 Text(audio.fileName)
@@ -55,7 +60,7 @@ struct MenuBarView: View {
 
             Divider()
 
-            Button("終了") {
+            Button("quit") {
                 NSApplication.shared.terminate(nil)
             }
         }
@@ -72,9 +77,9 @@ struct MenuBarView: View {
 
     private func refresh() {
         stateText = switch audio.refreshState() {
-        case .stopped: "停止"
-        case .playing: "再生中"
-        case .paused: "一時停止"
+        case .stopped: String(localized: "state_stopped")
+        case .playing: String(localized: "state_playing")
+        case .paused: String(localized: "state_paused")
         }
         positionText = "\(format(ms: audio.positionMs)) / \(format(ms: audio.durationMs))"
     }

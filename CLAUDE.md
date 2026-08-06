@@ -68,7 +68,7 @@ curl -H 'X-AudioSync-Client: musescore-plugin' "http://127.0.0.1:9873/status"
 - プラグインの置き場所は `~/Documents/MuseScore4/Plugins/`（symlink 可）。有効化は MuseScore の [ホーム] → [プラグイン]
 - **この環境では `plugin/AudioSync.qml` が symlink でインストール済み**。リポジトリ側を編集すればそのまま反映される
 - **QML を編集したら MuseScore の再起動が必要**（プラグインがキャッシュされるため）
-- プラグインの設定は `~/Documents/MuseScore4/Plugins/audio-sync.ini`（譜面ごとの音源パス・アンカー、音量、`helperAppPath`）
+- プラグインの設定は `~/Documents/MuseScore4/Plugins/audio-sync.ini`（譜面ごとの音源パス・アンカー、音量、`helperAppPath`、`language`）
 - **同期精度の検証は「譜面自身を MP3 書き出しした音源」で行う**のが確実（テンポ完全一致なので、ズレるとフランジャー的に聞こえて一発で分かる）
 - 検証環境: MuseScore Studio 4.7.3 / macOS
 
@@ -79,6 +79,34 @@ curl -H 'X-AudioSync-Client: musescore-plugin' "http://127.0.0.1:9873/status"
 - `Cursor.rewind(SELECTION_START)` は**範囲選択でのみ機能**する。単音選択（`Selection.isRange == false`）では選択要素の親を辿って Segment の tick を取得し `rewindToTick()` を使う
 - **`Score.lastSegment`（終止線）の tick へ `rewindToTick` したカーソルの `time()` は MuseScore ごとクラッシュする**（ネイティブ層の null 参照で JS の try/catch では防げない）。譜面の演奏時間が欲しいときは `Score.duration`（秒）を使う
 - ヘルパーは **App Sandbox 無効**（プラグインから渡される任意パスの音声ファイルを開くため。Developer ID 配布に sandbox は必須ではない）、`LSUIElement = YES`（Dock 非表示）
+
+## ローカライズ
+
+**英語が基準**（利用者の大半は musescore.org 経由の英語圏）。日本語は上書きとして持つ。
+UI 文言を追加したら、必ず両方に入れること。
+
+| 対象 | 方式 |
+|---|---|
+| Swift ヘルパー | `Localizable.xcstrings`（String Catalog）。キーは `snake_case`、`en` が sourceLanguage |
+| QML プラグイン | ファイル内の `_ja` 対応表 + `_t("English text")` |
+
+- **QML で `qsTr()` + `.qm` は使えない**。プラグインは musescore.org から **`.qml` 単体**でダウンロードされるため、翻訳ファイルを同梱して配れない。そのため実行時に `Qt.locale()` を見て JS の対応表から引いている
+- QML 側は**英語の原文がそのままキー**（`_ja` に無ければ英語が出るので、訳し忘れても壊れない）。プレースホルダは `.arg()`
+- Swift 側で新しい言語を足すときは pbxproj の `knownRegions` にも追加する
+- **`console.log` も英語**にする（英語話者がバグ報告に貼り付けるため）
+- **QML 側は `audio-sync.ini` の `language` で言語を固定できる**（`ja` / `en`。空なら自動判定）。
+  MuseScore 内で `Qt.locale()` が何を返すかは環境依存なので、自動判定だけに頼らない
+- 確認方法:
+  ```bash
+  # ヘルパーを英語で起動（ja に変えれば日本語）
+  audio-sync-helper.app/Contents/MacOS/audio-sync-helper -AppleLanguages '(en)'
+  # コンパイル結果の確認
+  plutil -p audio-sync-helper.app/Contents/Resources/ja.lproj/Localizable.strings
+
+  # QML 側は ini で切り替えるのが確実（MuseScore の再起動が必要）
+  echo 'language=en' >> ~/Documents/MuseScore4/Plugins/audio-sync.ini
+  ```
+  プラグインは起動時に `[AudioSync] locale=... lang=...` をログに出すので、判定結果を確認できる
 
 ## コーディング規約
 

@@ -108,6 +108,17 @@ JavaScript (browsers do send requests to loopback addresses).
 
 No CORS headers are returned either, so a browser cannot read the response.
 
+## Localization
+
+The plugin and the helper are in **English by default**, and switch to Japanese when your
+system language is Japanese.
+
+To force a language for the plugin, set `language` in
+`~/Documents/MuseScore4/Plugins/audio-sync.ini` to `en` or `ja` and restart MuseScore.
+
+Contributions for other languages are welcome — see `CLAUDE.md` for how the strings are
+organised (a single table in `AudioSync.qml`, and a String Catalog for the helper).
+
 ## Limitations
 
 - **Always start synced playback from the plugin's ▶ button.** The plugin cannot detect playback
