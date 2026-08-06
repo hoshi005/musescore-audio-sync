@@ -33,6 +33,12 @@ final class HelperHTTPServer {
     /// 待ち受けポート
     static let port: UInt16 = 9873
 
+    /// 待ち受けアドレス(`start()` のバインド先と対。UI の表示にも使う)
+    static let host = "127.0.0.1"
+
+    /// 待ち受け先の表示用文字列
+    static var listenAddress: String { "\(host):\(port)" }
+
     /// プラグインが全リクエストに付与する識別ヘッダ(小文字で比較する)。
     ///
     /// **値は検証しない(存在のみを見る)**。防御力は「クロスオリジンではカスタムヘッダを
@@ -41,7 +47,7 @@ final class HelperHTTPServer {
     static let clientHeaderName = "x-audiosync-client"
 
     /// 受け入れる `Host` ヘッダ
-    static let allowedHosts: Set<String> = ["127.0.0.1:\(port)", "localhost:\(port)"]
+    static let allowedHosts: Set<String> = [listenAddress, "localhost:\(port)"]
 
     /// ブラウザ由来のリクエストを示すヘッダ(1つでもあれば拒否する)
     private static let browserHeaderNames = ["origin", "referer"]

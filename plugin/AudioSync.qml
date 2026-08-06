@@ -29,11 +29,83 @@ import QtQuick.Controls
 MuseScore {
     id: root
     title: "Audio Sync"
-    description: "譜面と外部音源を同期再生する"
-    version: "0.3.0"
+    // MuseScore のプラグインマネージャーに出る説明。onRun より前に評価されるため
+    // _t() を通しても INI の上書きが効かず、**意図的に英語固定**にしている
+    // (日本語環境でもここだけ英語になるが、訳し忘れではない)。
+    description: "Play an audio file in sync with the score, from any measure"
+    version: "0.4.0"
     pluginType: "dialog"
     width: 560
     height: 300
+
+    // ── ローカライズ ──────────────────────────────────────────────────────
+    //
+    // **英語が基準**。日本語ロケールのときだけ対応表で差し替える。
+    // 未知のロケールには英語が出る(利用者の大半は英語圏のため)。
+    //
+    // qsTr() + .qm は使えない。プラグインは musescore.org から **.qml 単体で**
+    // ダウンロードされるため、翻訳ファイルを同梱して配れないため。
+    // そこで実行時に Qt.locale() を見て JS の対応表から引く方式にしている。
+    //
+    // 文字列の追加は `_t("English text")` を呼び、`_ja` に訳を足すだけでよい
+    // (訳が無ければ英語がそのまま出る)。プレースホルダは `.arg()` を使う。
+    //
+    // 言語は既定で `Qt.locale()` から判定するが、MuseScore が何を返すかは環境依存の
+    // ため、INI の `language`(例: "ja" / "en")で上書きできるようにしてある。
+    property string _lang: Qt.locale().name.substring(0, 2)
+
+    /// 対応している言語コード。INI の値はこれと突き合わせて検証する。
+    readonly property var _supportedLangs: ["en", "ja"]
+
+    /// INI に `language` が設定されていれば自動判定より優先する。
+    /// 未対応の値(`japanese` 等)は黙って無視せず、ログに残して自動判定へ戻す。
+    function _initLanguage() {
+        var forced = _cfgGet("language", "")
+        var note = ""
+        if (forced !== "") {
+            if (_supportedLangs.indexOf(forced) >= 0) {
+                _lang = forced
+                note = " (forced by ini)"
+            } else {
+                note = " (ini language=\"" + forced + "\" is not supported; using "
+                     + _supportedLangs.join("/") + ")"
+            }
+        }
+        console.log("[AudioSync] locale=" + Qt.locale().name + " lang=" + _lang + note)
+    }
+
+    readonly property var _ja: ({
+        "Choose audio…": "音源を選択…",
+        "Change…": "変更…",
+        "Launch helper": "ヘルパー起動",
+        "No audio file": "音源未設定",
+        "▶ Play from selection": "▶ 選択位置から同期再生",
+        "⏸ Pause": "⏸ 一時停止",
+        "⏹ Stop": "⏹ 停止",
+        "Anchor": "アンカー",
+        "ms (where 0 ms of the score sits in the audio)": "ms（譜面の 0ms = 音源のどの位置か）",
+        "Volume": "音量",
+        "Choose an audio file to sync": "同期する音源を選択",
+        "No audio file selected": "音源が未設定です",
+        "Always start playback from ▶ above. The plugin cannot follow the space bar.":
+            "※ 同期再生は必ずこのパネルの ▶ から。本体のスペースキー再生には追従できません",
+        "helper not connected": "ヘルパー未接続",
+        "Could not load the audio file: %1": "音源のロードに失敗しました: %1",
+        "Could not seek to %1 ms: %2": "%1ms へのシークに失敗しました: %2",
+        "%1 (in sync from %2 ms)": "%1（%2ms から同期再生）",
+        "%1 (score starts %2 ms early)": "%1（譜面先行 %2ms で同期再生）",
+        "The helper is not running. Please launch audio-sync-helper.app.":
+            "ヘルパーが起動していません。audio-sync-helper.app を起動してください",
+        "Launching the helper…": "ヘルパーを起動しています…",
+        "The helper rejected the request (%1). Restart MuseScore to reload the plugin — if that does not help, the helper app may be out of date.":
+            "ヘルパーにリクエストを拒否されました（%1）。MuseScore を再起動してプラグインを読み直してください（直らない場合はヘルパーが古い可能性があります）",
+    })
+
+    /// 英語の原文を渡すと、ロケールに応じた訳を返す(未登録なら原文をそのまま返す)。
+    function _t(text) {
+        if (_lang === "ja" && _ja[text] !== undefined) return _ja[text]
+        return text
+    }
 
     // ── 定数 ──────────────────────────────────────────────────────────────
     property string helperBase: "http://127.0.0.1:9873"
@@ -76,14 +148,15 @@ MuseScore {
             'fileName: "' + iniPath + '"\n' +
             'property string scoreDataMap: "{}"\n' +   // {scoreKey: {path, anchorMs}}
             'property real   volume: 1.0\n' +
-            'property string helperAppPath: ""\n'
+            'property string helperAppPath: ""\n' +
+            'property string language: ""\n'   // "" = ロケールから自動判定。"ja"/"en" で固定
         try {
             _cfg = Qt.createQmlObject('import QtCore\nSettings {\n' + body + '}', root, "cfg")
         } catch (e) {
             try {
                 _cfg = Qt.createQmlObject('import Qt.labs.settings\nSettings {\n' + body + '}', root, "cfg")
             } catch (e2) {
-                console.log("[AudioSync] Settings 利用不可: " + e2)
+                console.log("[AudioSync] Settings unavailable: " + e2)
             }
         }
     }
@@ -137,7 +210,7 @@ MuseScore {
         } else {
             filePath = ""
             fileName = ""
-            statusText = "音源が未設定です"
+            statusText = _t("No audio file selected")
         }
     }
 
@@ -181,9 +254,8 @@ MuseScore {
 
     /// ヘルパーに弾かれているときの案内文(未接続とは別物)
     function rejectionHint() {
-        return "ヘルパーに拒否されました（" + rejectionText
-            + "）。MuseScore を再起動してプラグインを読み直してください"
-            + "（直らない場合はヘルパーが古い可能性があります）"
+        return _t("The helper rejected the request (%1). Restart MuseScore to reload the plugin — if that does not help, the helper app may be out of date.")
+            .arg(rejectionText)
     }
 
     function applyStatus(obj) {
@@ -228,7 +300,7 @@ MuseScore {
                 }
             }
         } catch (e) {
-            console.log("[AudioSync] selectionStartMs エラー: " + e)
+            console.log("[AudioSync] selectionStartMs failed: " + e)
         }
         return -1
     }
@@ -244,7 +316,8 @@ MuseScore {
                 saveScoreData({ path: path })
                 httpGet("/volume?value=" + _cfgGet("volume", 1.0), null)
             } else {
-                statusText = "ロード失敗: " + (obj && obj.error ? obj.error : "ヘルパー未接続")
+                statusText = _t("Could not load the audio file: %1")
+                    .arg(obj && obj.error ? obj.error : _t("helper not connected"))
             }
         })
     }
@@ -272,7 +345,7 @@ MuseScore {
             return
         }
         if (filePath === "") {
-            statusText = "音源が未設定です"
+            statusText = _t("No audio file selected")
             return
         }
 
@@ -294,7 +367,9 @@ MuseScore {
 
         httpGet("/seek?ms=" + target, function (ok, obj) {
             if (!ok) {
-                statusText = "シーク失敗(" + target + "ms): " + (obj && obj.error ? obj.error : "ヘルパー未接続")
+                statusText = _t("Could not seek to %1 ms: %2")
+                    .arg(target)
+                    .arg(obj && obj.error ? obj.error : _t("helper not connected"))
                 return
             }
             // シーク完了後、譜面と音源をできるだけ近いタイミングで発火する
@@ -302,10 +377,10 @@ MuseScore {
             if (staggerMs > 0) {
                 staggerTimer.interval = staggerMs
                 staggerTimer.restart()
-                statusText = fileName + "(譜面先行 " + staggerMs + "ms で同期再生)"
+                statusText = _t("%1 (score starts %2 ms early)").arg(fileName).arg(staggerMs)
             } else {
                 httpGet("/play", null)
-                statusText = fileName + "(" + Math.round(scoreMs) + "ms から同期再生)"
+                statusText = _t("%1 (in sync from %2 ms)").arg(fileName).arg(Math.round(scoreMs))
             }
             playState = "playing"
         })
@@ -335,33 +410,39 @@ MuseScore {
     function tryLaunchHelper() {
         var app = _cfgGet("helperAppPath", "")
         if (app === "") {
-            statusText = "ヘルパー未起動。手動で audio-sync-helper.app を起動してください"
+            statusText = _t("The helper is not running. Please launch audio-sync-helper.app.")
             return
         }
         Qt.openUrlExternally("file://" + app)
         helperLaunchTried = true
-        statusText = "ヘルパーを起動しています…"
+        statusText = _t("Launching the helper…")
     }
 
     // ── ライフサイクル ────────────────────────────────────────────────────
     onRun: {
         _initSettings()
+        _initLanguage()
 
         try {
+            // 訳文を QML ソースへ文字列連結で埋め込まないこと。`"` や `\` を含む訳文が
+            // 来るとパースに失敗し、例外は下で握り潰されて fileDialog が null のまま
+            // になる(=「音源を選択…」が無反応になる)。タイトルは生成後に代入する。
             var dlg = Qt.createQmlObject(
                 'import Qt.labs.platform; FileDialog {' +
-                '  title: "同期する音源を選択";' +
                 '  nameFilters: ["Audio files (*.mp3 *.wav *.ogg *.flac *.m4a)", "All files (*)"];' +
                 '}',
                 root, "fileDialog"
             )
+            // 注意: macOS のネイティブパネル(NSOpenPanel)はタイトルを表示しないため、
+            // この文言は実際には画面に出ない。他プラットフォーム向けに残してある。
+            dlg.title = _t("Choose an audio file to sync")
             dlg.accepted.connect(function () {
                 var path = dlg.file.toString().replace(/^file:\/\//, "")
                 loadAudio(decodeURIComponent(path))
             })
             fileDialog = dlg
         } catch (e) {
-            console.log("[AudioSync] FileDialog 利用不可: " + e)
+            console.log("[AudioSync] FileDialog unavailable: " + e)
         }
 
         httpGet("/status", function (ok, obj) {
@@ -450,20 +531,20 @@ MuseScore {
                 }
                 Button {
                     id: loadBtn
-                    text: root.fileName !== "" ? "変更…" : "音源を選択…"
+                    text: root.fileName !== "" ? root._t("Change…") : root._t("Choose audio…")
                     implicitHeight: 28
                     enabled: root.helperConnected
                     onClicked: if (root.fileDialog) root.fileDialog.open()
                 }
                 Button {
-                    text: "ヘルパー起動"
+                    text: root._t("Launch helper")
                     implicitHeight: 28
                     // 弾かれている場合はヘルパーが動いているので起動ボタンは出さない
                     visible: !root.helperConnected && !root.helperRejected
                     onClicked: root.tryLaunchHelper()
                 }
                 Text {
-                    text: root.fileName !== "" ? root.fileName : "音源未設定"
+                    text: root.fileName !== "" ? root.fileName : root._t("No audio file")
                     color: root.fileName !== "" ? pal.text : pal.mid
                     font.pixelSize: 12
                     elide: Text.ElideMiddle
@@ -477,13 +558,13 @@ MuseScore {
                 spacing: 6
 
                 Button {
-                    text: root.playState === "playing" ? "⏸ 一時停止" : "▶ 選択位置から同期再生"
+                    text: root.playState === "playing" ? root._t("⏸ Pause") : root._t("▶ Play from selection")
                     implicitHeight: 32
                     enabled: root.helperConnected && root.filePath !== ""
                     onClicked: root.playState === "playing" ? root.transportPause() : root.transportPlay()
                 }
                 Button {
-                    text: "⏹ 停止"
+                    text: root._t("⏹ Stop")
                     implicitWidth: 70
                     implicitHeight: 32
                     enabled: root.helperConnected
@@ -523,7 +604,7 @@ MuseScore {
                 Row {
                     spacing: 4
                     Text {
-                        text: "アンカー"
+                        text: root._t("Anchor")
                         color: pal.text
                         font.pixelSize: 12
                         anchors.verticalCenter: parent.verticalCenter
@@ -541,7 +622,7 @@ MuseScore {
                         valueFromText: function (t) { return parseInt(t) || 0 }
                     }
                     Text {
-                        text: "ms(譜面0ms=音源の位置)"
+                        text: root._t("ms (where 0 ms of the score sits in the audio)")
                         color: pal.mid
                         font.pixelSize: 11
                         anchors.verticalCenter: parent.verticalCenter
@@ -551,7 +632,7 @@ MuseScore {
                 Row {
                     spacing: 4
                     Text {
-                        text: "音量"
+                        text: root._t("Volume")
                         color: pal.text
                         font.pixelSize: 12
                         anchors.verticalCenter: parent.verticalCenter
@@ -585,7 +666,7 @@ MuseScore {
             // 使い方メモ
             Text {
                 width: parent.width
-                text: "※ 同期再生は必ずこのパネルの ▶ から。本体のスペースキー再生には追従できません"
+                text: root._t("Always start playback from ▶ above. The plugin cannot follow the space bar.")
                 color: pal.mid
                 font.pixelSize: 10
                 wrapMode: Text.Wrap
