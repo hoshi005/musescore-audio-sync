@@ -52,11 +52,20 @@
 /* End PBXFrameworksBuildPhase section */
 
 /* Begin PBXGroup section */
+		EF17FE0730240BE2007BE987 /* Recovered References */ = {
+			isa = PBXGroup;
+			children = (
+				EFD986C32FFE49AD009F4D7C /* audio-sync-helperTests */,
+			);
+			name = "Recovered References";
+			sourceTree = "<group>";
+		};
 		EFD986A12FFE49AD009F4D7C = {
 			isa = PBXGroup;
 			children = (
 				EFD986AC2FFE49AD009F4D7C /* audio-sync-helper */,
 				EFD986AB2FFE49AD009F4D7C /* Products */,
+				EF17FE0730240BE2007BE987 /* Recovered References */,
 			);
 			sourceTree = "<group>";
 		};

@@ -21,8 +21,8 @@ struct MenuBarView: View {
 
             Label(
                 server.isRunning
-                    ? String(format: String(localized: "server_listening"), Self.listenAddress)
-                    : String(localized: "server_start_failed"),
+                    ? String(localized: .serverListening(Self.listenAddress))
+                    : String(localized: .serverStartFailed),
                 systemImage: server.isRunning ? "checkmark.circle.fill" : "exclamationmark.triangle.fill"
             )
             .foregroundStyle(server.isRunning ? .green : .red)
@@ -37,7 +37,7 @@ struct MenuBarView: View {
             // 受け入れ条件で弾いたリクエストの理由。プラグインが古いまま(識別ヘッダ未送信)で
             // 「つながらない」ときの切り分けに使う。
             if let lastRejection = server.lastRejection {
-                Text(String(format: String(localized: "rejected_request"), lastRejection))
+                Text(.rejectedRequest(lastRejection))
                     .font(.caption2)
                     .foregroundStyle(.orange)
                     .lineLimit(2)
@@ -46,7 +46,7 @@ struct MenuBarView: View {
             Divider()
 
             if audio.filePath.isEmpty {
-                Text("no_audio_loaded")
+                Text(.noAudioLoaded)
                     .foregroundStyle(.secondary)
             } else {
                 Text(audio.fileName)
@@ -60,7 +60,7 @@ struct MenuBarView: View {
 
             Divider()
 
-            Button("quit") {
+            Button(String(localized: .quit)) {
                 NSApplication.shared.terminate(nil)
             }
         }
@@ -77,9 +77,9 @@ struct MenuBarView: View {
 
     private func refresh() {
         stateText = switch audio.refreshState() {
-        case .stopped: String(localized: "state_stopped")
-        case .playing: String(localized: "state_playing")
-        case .paused: String(localized: "state_paused")
+        case .stopped: String(localized: .stateStopped)
+        case .playing: String(localized: .statePlaying)
+        case .paused: String(localized: .statePaused)
         }
         positionText = "\(format(ms: audio.positionMs)) / \(format(ms: audio.durationMs))"
     }

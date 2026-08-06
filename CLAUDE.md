@@ -88,14 +88,23 @@ UI 文言を追加したら、必ず両方に入れること。
 | 対象 | 方式 |
 |---|---|
 | Swift ヘルパー | `Localizable.xcstrings`（String Catalog）。キーは `snake_case`、`en` が sourceLanguage |
+| Swift の参照 | **生成シンボルを使う**（`Text(.noAudioLoaded)` / `String(localized: .quit)`）。文字列リテラル（`Text("no_audio_loaded")`）は書かない |
 | QML プラグイン | ファイル内の `_ja` 対応表 + `_t("English text")` |
 
 - **QML で `qsTr()` + `.qm` は使えない**。プラグインは musescore.org から **`.qml` 単体**でダウンロードされるため、翻訳ファイルを同梱して配れない。そのため実行時に `Qt.locale()` を見て JS の対応表から引いている
 - QML 側は**英語の原文がそのままキー**（`_ja` に無ければ英語が出るので、訳し忘れても壊れない）。プレースホルダは `.arg()`
 - Swift 側で新しい言語を足すときは pbxproj の `knownRegions` にも追加する
 - **`console.log` も英語**にする（英語話者がバグ報告に貼り付けるため）
+- **`STRING_CATALOG_GENERATE_SYMBOLS = YES` なので、キーは camelCase のシンボルとして生成される**
+  （`no_audio_loaded` → `.noAudioLoaded`、パラメータ付きは関数 `.serverListening(_:)`）。
+  文字列リテラルで書くとタイプミスがコンパイルを通り、実行時にキーがそのまま表示される
+- **パラメータ付きの文言は `LocalizationTests` で必ず固定する**。生成コードが
+  `defaultValue: "\(arg1)"` の形になるため、翻訳が引けないと**引数だけが出る**
+  （"Listening on 127.0.0.1:9873" ではなく "127.0.0.1:9873"）という、UI を見ないと
+  気付けない壊れ方をする
 - **QML 側は `audio-sync.ini` の `language` で言語を固定できる**（`ja` / `en`。空なら自動判定）。
   MuseScore 内で `Qt.locale()` が何を返すかは環境依存なので、自動判定だけに頼らない
+  （MuseScore 4.7.3 / macOS では自動判定が効くことを実機確認済み）
 - 確認方法:
   ```bash
   # ヘルパーを英語で起動（ja に変えれば日本語）
