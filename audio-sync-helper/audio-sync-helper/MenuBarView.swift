@@ -8,8 +8,8 @@ struct MenuBarView: View {
     /// 再生位置表示の更新間隔(秒)
     private static let refreshInterval = 0.5
 
-    /// 待機中の表示に出すアドレス(ローカライズ対象ではないので組み立てて渡す)
-    private static let listenAddress = "127.0.0.1:\(HelperHTTPServer.port)"
+    /// 待機中の表示に出すアドレス(ローカライズ対象ではないので引数として渡す)
+    private static let listenAddress = HelperHTTPServer.listenAddress
 
     @State private var stateText = ""
     @State private var positionText = ""

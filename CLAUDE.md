@@ -102,7 +102,15 @@ UI 文言を追加したら、必ず両方に入れること。
   `defaultValue: "\(arg1)"` の形になるため、翻訳が引けないと**引数だけが出る**
   （"Listening on 127.0.0.1:9873" ではなく "127.0.0.1:9873"）という、UI を見ないと
   気付けない壊れ方をする
-- **QML 側は `audio-sync.ini` の `language` で言語を固定できる**（`ja` / `en`。空なら自動判定）。
+- **QML の文言を追加・変更したら `tools/check-translations.py` を実行する**。訳し漏れ・
+  消し忘れ・プレースホルダ（`%1`）の不一致を検出する。QML は `_t("Anchorr")` のような
+  タイプミスがコンパイルも実行も通り、**英語のタイプミスがそのまま画面に出る**ため、
+  Swift 側の `LocalizationTests` に相当する防波堤がこれになる
+- **訳文を QML ソースへ文字列連結で埋め込まないこと**。`Qt.createQmlObject` に渡す文字列に
+  訳文を混ぜると、`"` や `\` を含む訳文でパースが落ちる。プロパティは生成後に代入する
+  （FileDialog のタイトルで実際に踏みかけた）
+- **QML 側は `audio-sync.ini` の `language` で言語を固定できる**（`ja` / `en`。空なら自動判定。
+  未対応の値はログに残して自動判定へ戻す）。
   MuseScore 内で `Qt.locale()` が何を返すかは環境依存なので、自動判定だけに頼らない
   （MuseScore 4.7.3 / macOS では自動判定が効くことを実機確認済み）
 - 確認方法:
@@ -114,6 +122,9 @@ UI 文言を追加したら、必ず両方に入れること。
 
   # QML 側は ini で切り替えるのが確実（MuseScore の再起動が必要）
   echo 'language=en' >> ~/Documents/MuseScore4/Plugins/audio-sync.ini
+
+  # QML の翻訳の整合性
+  tools/check-translations.py
   ```
   プラグインは起動時に `[AudioSync] locale=... lang=...` をログに出すので、判定結果を確認できる
 

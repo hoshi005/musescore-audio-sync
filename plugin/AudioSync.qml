@@ -29,6 +29,9 @@ import QtQuick.Controls
 MuseScore {
     id: root
     title: "Audio Sync"
+    // MuseScore のプラグインマネージャーに出る説明。onRun より前に評価されるため
+    // _t() を通しても INI の上書きが効かず、**意図的に英語固定**にしている
+    // (日本語環境でもここだけ英語になるが、訳し忘れではない)。
     description: "Play an audio file in sync with the score, from any measure"
     version: "0.4.0"
     pluginType: "dialog"
@@ -51,12 +54,24 @@ MuseScore {
     // ため、INI の `language`(例: "ja" / "en")で上書きできるようにしてある。
     property string _lang: Qt.locale().name.substring(0, 2)
 
+    /// 対応している言語コード。INI の値はこれと突き合わせて検証する。
+    readonly property var _supportedLangs: ["en", "ja"]
+
     /// INI に `language` が設定されていれば自動判定より優先する。
+    /// 未対応の値(`japanese` 等)は黙って無視せず、ログに残して自動判定へ戻す。
     function _initLanguage() {
         var forced = _cfgGet("language", "")
-        if (forced !== "") _lang = forced
-        console.log("[AudioSync] locale=" + Qt.locale().name + " lang=" + _lang
-                    + (forced !== "" ? " (forced by ini)" : ""))
+        var note = ""
+        if (forced !== "") {
+            if (_supportedLangs.indexOf(forced) >= 0) {
+                _lang = forced
+                note = " (forced by ini)"
+            } else {
+                note = " (ini language=\"" + forced + "\" is not supported; using "
+                     + _supportedLangs.join("/") + ")"
+            }
+        }
+        console.log("[AudioSync] locale=" + Qt.locale().name + " lang=" + _lang + note)
     }
 
     readonly property var _ja: ({
@@ -406,16 +421,21 @@ MuseScore {
     // ── ライフサイクル ────────────────────────────────────────────────────
     onRun: {
         _initSettings()
-        _initLanguage()   // FileDialog のタイトルより先に決める必要がある
+        _initLanguage()
 
         try {
+            // 訳文を QML ソースへ文字列連結で埋め込まないこと。`"` や `\` を含む訳文が
+            // 来るとパースに失敗し、例外は下で握り潰されて fileDialog が null のまま
+            // になる(=「音源を選択…」が無反応になる)。タイトルは生成後に代入する。
             var dlg = Qt.createQmlObject(
                 'import Qt.labs.platform; FileDialog {' +
-                '  title: "' + _t("Choose an audio file to sync") + '";' +
                 '  nameFilters: ["Audio files (*.mp3 *.wav *.ogg *.flac *.m4a)", "All files (*)"];' +
                 '}',
                 root, "fileDialog"
             )
+            // 注意: macOS のネイティブパネル(NSOpenPanel)はタイトルを表示しないため、
+            // この文言は実際には画面に出ない。他プラットフォーム向けに残してある。
+            dlg.title = _t("Choose an audio file to sync")
             dlg.accepted.connect(function () {
                 var path = dlg.file.toString().replace(/^file:\/\//, "")
                 loadAudio(decodeURIComponent(path))
